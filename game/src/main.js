@@ -1,141 +1,798 @@
 'use strict';
+/* The Clockmaker's Last Hour — 2.5D escape room.
+   Puzzles: observation (sentence dial) -> logic/item use (key + safe code)
+   -> memory (bell chime sequence) -> wind the clock. Fair hints, no brute force. */
 const cv=document.getElementById('c'),x=cv.getContext('2d');
 const msg=document.getElementById('msg'),invEl=document.getElementById('inv');
-let S;
-function reset(){S={t:600,inv:[],sel:null,lock:0,dial:[0,0,0,0],pad:'',hint:0,started:Date.now(),over:false,seen:{},sound:true,shake:0,door:0};
-say("Mara (through the door): 'The clockmaker locked his last hour in here. Three locks, one room. Start with what watches you.'");}
+let S,mouse={x:640,y:360,inside:false};
+function reset(){S={t:600,inv:[],sel:null,lock:0,dial:[0,0,0,0],pad:'',hint:0,over:false,won:false,
+ seen:{},sound:true,shake:0,door:0,wrong:0,keyIn:false,bell:0,bellDone:false,bellFlash:-1,bellUntil:0,
+ seqAt:0,closeup:null,hintTier:{}};
+ say("Mara (through the door): 'The clockmaker locked his last hour in here. Three locks, one room. Start with what the room shows you — look closely at everything.'");}
 const SYM=['☾ Moon','◉ Eye','≈ Wave','⚿ Key','★ Star','♜ Tower'];
-const SOL=[0,1,2,3];
-let AC=null;function beep(f,d=.12,type='sine',g=.08){if(!S.sound)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),gn=AC.createGain();o.type=type;o.frequency.value=f;gn.gain.setValueAtTime(g,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+d);}catch(e){}}
+const SOL=[0,1,2,3];                 // Moon Eye Wave Key
+const BELL_SEQ=[1,0,2,1];            // medium, small, large, medium
+const BELL_FREQ=[1568,1175,880];     // small, medium, large
+let AC=null,master=null;
+function beep(f,d=.12,type='sine',g=.08){if(!S.sound)return;try{
+ if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();
+  const comp=AC.createDynamicsCompressor();master=AC.createGain();master.gain.value=.9;
+  master.connect(comp).connect(AC.destination);}
+ if(AC.state==='suspended')AC.resume();
+ const o=AC.createOscillator(),gn=AC.createGain();o.type=type;o.frequency.value=f;
+ const t0=AC.currentTime;gn.gain.setValueAtTime(.0001,t0);
+ gn.gain.exponentialRampToValueAtTime(g,t0+.012);
+ gn.gain.exponentialRampToValueAtTime(.0001,t0+d);
+ o.connect(gn).connect(master);o.start(t0);o.stop(t0+d+.02);}catch(e){}}
+function bellTone(i){beep(BELL_FREQ[i],.9,'triangle',.09);beep(BELL_FREQ[i]*2.76,.35,'sine',.02);}
 function say(t){msg.textContent=t;}
-function addItem(id,label){if(!S.inv.find(i=>i.id===id)){S.inv.push({id,label});renderInv();beep(880,.15,'triangle');}}
-function renderInv(){invEl.innerHTML='<b style="align-self:center">🎒 Inventory:</b>'+(S.inv.length?S.inv.map(i=>`<button class="slot ${S.sel===i.id?'sel':''}" data-id="${i.id}">${i.label}</button>`).join(''):'<span class="slot">empty — click objects in the room</span>');
-invEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{S.sel=S.sel===b.dataset.id?null:b.dataset.id;renderInv();say('Selected: '+b.textContent+'. Now click where to use it.');});}
+function addItem(id,label){if(!S.inv.find(i=>i.id===id)){S.inv.push({id,label});renderInv();beep(1047,.15,'triangle');}}
+function renderInv(){invEl.innerHTML='<b style="align-self:center">🎒 Inventory:</b>'+(S.inv.length?
+ S.inv.map(i=>`<button class="slot ${S.sel===i.id?'sel':''}" data-id="${i.id}">${i.label}</button>`).join(''):
+ '<span class="slot">empty — click objects in the room</span>');
+ invEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{S.sel=S.sel===b.dataset.id?null:b.dataset.id;renderInv();
+  say(S.sel?('Selected: '+b.textContent+'. Now click where to use it.'):'Deselected.');});}
 function locks(n){S.lock=n;document.getElementById('locks').textContent=`🔓 ${n}/3 locks open`;}
+function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 // ---------- drawing helpers ----------
 function rr(a,b,w,h,r){x.beginPath();x.roundRect(a,b,w,h,r);}
-function wood(a,b,w,h,c1,c2){const g=x.createLinearGradient(a,b,a,b+h);g.addColorStop(0,c1);g.addColorStop(1,c2);x.fillStyle=g;rr(a,b,w,h,6);x.fill();x.strokeStyle='rgba(0,0,0,.35)';for(let i=1;i<5;i++){x.beginPath();x.moveTo(a+6,b+h*i/5);x.bezierCurveTo(a+w*.3,b+h*i/5+3,a+w*.7,b+h*i/5-3,a+w-6,b+h*i/5);x.stroke();}}
-function shadow(a,b,w){x.fillStyle='rgba(0,0,0,.35)';x.beginPath();x.ellipse(a,b,w,14,0,0,7);x.fill();}
-function label(t,a,b){x.font='15px Georgia';x.textAlign='center';x.fillStyle='rgba(20,14,8,.75)';const w=x.measureText(t).width+18;rr(a-w/2,b-15,w,24,8);x.fill();x.fillStyle='#ffe9bd';x.fillText(t,a,b+2);}
+function poly(p,fill,stroke){x.beginPath();x.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)x.lineTo(p[i][0],p[i][1]);
+ x.closePath();if(fill){x.fillStyle=fill;x.fill();}if(stroke){x.strokeStyle=stroke;x.stroke();}}
+function grad(a,b,c,d,stops){const g=x.createLinearGradient(a,b,c,d);stops.forEach(s=>g.addColorStop(s[0],s[1]));return g;}
+function shadow(a,b,w,h=16,alpha=.38){x.fillStyle=`rgba(0,0,0,${alpha})`;x.beginPath();x.ellipse(a,b,w,h,0,0,7);x.fill();}
+function rng(seed){let s=seed;return()=>{s=(s*16807)%2147483647;return(s-1)/2147483646;};}
+function woodRect(a,b,w,h,c1,c2,seed=7){x.fillStyle=grad(a,b,a,b+h,[[0,c1],[1,c2]]);x.fillRect(a,b,w,h);
+ const r=rng(seed);x.strokeStyle='rgba(30,16,6,.28)';x.lineWidth=1;
+ for(let i=0;i<Math.max(3,h/16);i++){const yy=b+6+r()*(h-12);x.beginPath();x.moveTo(a+3,yy);
+  x.bezierCurveTo(a+w*.3,yy+r()*5-2.5,a+w*.7,yy+r()*5-2.5,a+w-3,yy);x.stroke();}
+ x.strokeStyle='rgba(255,214,160,.10)';x.strokeRect(a+.5,b+.5,w-1,h-1);}
+function gear(cx,cy,r,teeth,rot,col){x.save();x.translate(cx,cy);x.rotate(rot);x.fillStyle=col;
+ for(let i=0;i<teeth;i++){x.save();x.rotate(i/teeth*Math.PI*2);x.fillRect(-r*.14,-r*1.18,r*.28,r*.34);x.restore();}
+ x.beginPath();x.arc(0,0,r,0,7);x.fill();x.globalCompositeOperation='destination-out';
+ x.beginPath();x.arc(0,0,r*.42,0,7);x.fill();x.globalCompositeOperation='source-over';
+ x.fillStyle=col;for(let i=0;i<4;i++){x.save();x.rotate(i*Math.PI/2);x.fillRect(-r*.09,-r*.95,r*.18,r*.6);x.restore();}
+ x.beginPath();x.arc(0,0,r*.2,0,7);x.fill();x.restore();}
+function candle(cx,cy,s,t){const fl=Math.sin(t*11+cx)*1.6;
+ const g=x.createRadialGradient(cx,cy-8*s,2,cx,cy-8*s,52*s);
+ g.addColorStop(0,'rgba(255,196,110,.5)');g.addColorStop(1,'rgba(255,196,110,0)');
+ x.fillStyle=g;x.fillRect(cx-55*s,cy-62*s,110*s,110*s);
+ x.fillStyle='#e9dcc0';x.fillRect(cx-4*s,cy,8*s,26*s);
+ x.fillStyle='#d8c49c';x.fillRect(cx-4*s,cy,3*s,26*s);
+ x.fillStyle='#f6b352';x.beginPath();x.ellipse(cx+fl*s,cy-8*s,4.4*s,9*s,fl*.06,0,7);x.fill();
+ x.fillStyle='#ffe9b0';x.beginPath();x.ellipse(cx+fl*s,cy-6*s,2*s,4.6*s,0,0,7);x.fill();
+ x.fillStyle='#8a6a35';x.fillRect(cx-9*s,cy+26*s,18*s,4*s);}
+// ---------- room shell (perspective) ----------
+function drawShell(t){
+ // ceiling + beams
+ poly([[0,0],[1280,0],[1130,72],[150,72]],grad(0,0,0,72,[[0,'#241a12'],[1,'#332619']]));
+ x.strokeStyle='rgba(0,0,0,.45)';x.lineWidth=7;
+ [.18,.5,.82].forEach(f=>{x.beginPath();x.moveTo(1280*f,0);x.lineTo(150+980*f,72);x.stroke();});x.lineWidth=1;
+ // side walls
+ poly([[0,0],[150,72],[150,500],[0,720]],grad(0,0,150,0,[[0,'#2c2116'],[1,'#43311f']]));
+ poly([[1280,0],[1130,72],[1130,500],[1280,720]],grad(1130,0,1280,0,[[0,'#3d2c1c'],[1,'#241a12']]));
+ // back wall wallpaper
+ x.fillStyle=grad(0,72,0,500,[[0,'#4c3826'],[.75,'#43301f'],[1,'#382818']]);x.fillRect(150,72,980,428);
+ x.save();x.beginPath();x.rect(150,72,980,428);x.clip();
+ x.strokeStyle='rgba(232,196,140,.07)';
+ for(let i=-8;i<26;i++)for(let j=0;j<9;j++){const cx=150+i*52+(j%2)*26,cy=92+j*52;
+  x.beginPath();x.moveTo(cx,cy-15);x.lineTo(cx+11,cy);x.lineTo(cx,cy+15);x.lineTo(cx-11,cy);x.closePath();x.stroke();
+  x.fillStyle='rgba(232,196,140,.06)';x.beginPath();x.arc(cx,cy,2.4,0,7);x.fill();}
+ // wall panels + wainscot
+ x.strokeStyle='rgba(20,12,6,.4)';x.lineWidth=2;
+ for(let i=0;i<6;i++)x.strokeRect(172+i*162,92,140,300);
+ x.fillStyle=grad(0,408,0,500,[[0,'#3a2a1a'],[1,'#2b1e12']]);x.fillRect(150,408,980,92);
+ x.fillStyle='#543d24';x.fillRect(150,402,980,9);
+ x.strokeStyle='rgba(0,0,0,.4)';for(let i=0;i<7;i++)x.strokeRect(170+i*140,420,118,64);
+ x.restore();
+ // floor: perspective planks
+ poly([[150,500],[1130,500],[1280,720],[0,720]],grad(0,500,0,720,[[0,'#5d422a'],[1,'#38260f']]));
+ x.save();x.beginPath();x.moveTo(150,500);x.lineTo(1130,500);x.lineTo(1280,720);x.lineTo(0,720);x.closePath();x.clip();
+ x.strokeStyle='rgba(24,13,5,.5)';x.lineWidth=2;
+ for(let i=-4;i<=16;i++){x.beginPath();x.moveTo(150+i*70,500);x.lineTo(640+(i*70-490)*2.1,720);x.stroke();}
+ let yy=500,gap=13;while(yy<725){x.beginPath();x.moveTo(0,yy);x.lineTo(1280,yy);x.stroke();yy+=gap;gap*=1.32;}
+ const r=rng(31);x.strokeStyle='rgba(255,214,160,.06)';
+ for(let i=0;i<70;i++){const fx=r()*1280,fy=505+r()*210;x.beginPath();x.moveTo(fx,fy);x.lineTo(fx+26+r()*50,fy+2);x.stroke();}
+ x.restore();
+ // baseboards
+ x.fillStyle='#2b1e12';x.fillRect(150,488,980,13);
+ poly([[0,690],[150,488],[150,501],[0,720]],'#241a10');
+ poly([[1280,690],[1130,488],[1130,501],[1280,720]],'#20160d');
+ // moonlight shaft from window
+ const mg=grad(270,380,520,700,[[0,'rgba(170,200,255,.16)'],[1,'rgba(170,200,255,0)']]);
+ poly([[215,395],[345,395],[610,705],[330,705]],mg);
+ // rug with patterned border (perspective)
+ poly([[330,628],[950,628],[1045,712],[235,712]],grad(0,628,0,712,[[0,'#74352f'],[1,'#5b2822']]));
+ poly([[356,638],[924,638],[1002,704],[278,704]],null,'rgba(201,163,92,.75)');
+ poly([[392,648],[888,648],[946,696],[334,696]],null,'rgba(201,163,92,.4)');
+ x.fillStyle='rgba(232,196,140,.5)';
+ for(let i=0;i<11;i++){const cx=400+i*48;x.save();x.translate(cx,672);x.rotate(Math.PI/4);x.fillRect(-6,-6,12,12);x.restore();}
+ // chandelier
+ x.strokeStyle='#17100a';x.lineWidth=3;x.beginPath();x.moveTo(640,0);x.lineTo(640,44);x.stroke();x.lineWidth=1;
+ x.strokeStyle='#c9a35c';x.lineWidth=4;x.beginPath();x.arc(640,58,66,.15*Math.PI,.85*Math.PI);x.stroke();x.lineWidth=1;
+ [-58,-30,0,30,58].forEach((dx,i)=>candle(640+dx,44+Math.abs(dx)*.22,.62,t+i*1.7));
+ x.fillStyle='#c9a35c';x.beginPath();x.arc(640,66,7,0,7);x.fill();
+ // sconces
+ candle(168,300,.8,t);candle(1112,300,.8,t+2);
+ // cobweb corner
+ x.strokeStyle='rgba(230,230,220,.28)';
+ for(let i=0;i<5;i++){x.beginPath();x.moveTo(150,72);x.lineTo(150+Math.cos(i*.32)*86,72+Math.sin(i*.32)*86);x.stroke();}
+ for(let rr2=22;rr2<88;rr2+=20){x.beginPath();x.arc(150,72,rr2,0,1.35);x.stroke();}
+}
+function drawWindow(t){
+ const a=185,b=104,w=178,h=296;
+ shadow(a+w/2,b+h+16,w*.62,13,.3);
+ // arched frame
+ x.fillStyle=grad(a,b,a,b+h,[[0,'#4a3520'],[1,'#2c1f14']]);
+ x.beginPath();x.moveTo(a,b+h);x.lineTo(a,b+62);x.quadraticCurveTo(a+w/2,b-38,a+w,b+62);x.lineTo(a+w,b+h);x.closePath();x.fill();
+ x.save();x.beginPath();x.moveTo(a+13,b+h-8);x.lineTo(a+13,b+64);
+ x.quadraticCurveTo(a+w/2,b-20,a+w-13,b+64);x.lineTo(a+w-13,b+h-8);x.closePath();x.clip();
+ x.fillStyle=grad(0,b,0,b+h,[[0,'#101d38'],[.7,'#1a2c4e'],[1,'#24365a']]);x.fillRect(a,b-30,w,h+40);
+ const r=rng(99);x.fillStyle='#fff';
+ for(let i=0;i<52;i++){x.globalAlpha=.35+.65*Math.abs(Math.sin(t*1.4+i*2.1));
+  x.fillRect(a+16+r()*(w-32),b+8+r()*190,2,2);}x.globalAlpha=1;
+ // moon + halo
+ const halo=x.createRadialGradient(a+118,b+84,8,a+118,b+84,86);
+ halo.addColorStop(0,'rgba(244,234,208,.55)');halo.addColorStop(1,'rgba(244,234,208,0)');
+ x.fillStyle=halo;x.fillRect(a+20,b-10,196,196);
+ x.fillStyle='#f4ead0';x.beginPath();x.arc(a+118,b+84,35,0,7);x.fill();
+ x.fillStyle='#16233d';x.beginPath();x.arc(a+137,b+72,31,0,7);x.fill();
+ x.fillStyle='rgba(190,180,150,.5)';[[104,96,5],[122,112,4],[98,74,3]].forEach(c=>{
+  x.beginPath();x.arc(a+c[0],b+c[1],c[2],0,7);x.fill();});
+ // rooftops + lit windows
+ x.fillStyle='#0c1424';x.beginPath();x.moveTo(a,b+h);
+ [[0,238],[38,238],[58,214],[92,238],[128,238],[148,220],[178,244],[178,296]].forEach(p=>x.lineTo(a+p[0],b+p[1]));
+ x.closePath();x.fill();
+ x.fillStyle='#f2c979';const r2=rng(7);
+ for(let i=0;i<16;i++)x.fillRect(a+12+r2()*(w-28),b+246+r2()*38,5,7);
+ // glass reflection
+ poly([[a+30,b+h],[a+86,b+30],[a+118,b+30],[a+62,b+h]],'rgba(200,220,255,.07)');
+ x.restore();
+ // mullions
+ x.strokeStyle='#17100a';x.lineWidth=7;
+ x.beginPath();x.moveTo(a+w/2,b+8);x.lineTo(a+w/2,b+h-6);x.stroke();
+ x.beginPath();x.moveTo(a+10,b+150);x.lineTo(a+w-10,b+150);x.stroke();
+ x.beginPath();x.moveTo(a+10,b+232);x.lineTo(a+w-10,b+232);x.stroke();x.lineWidth=1;
+ x.strokeStyle='rgba(201,163,92,.55)';x.lineWidth=2;
+ x.beginPath();x.moveTo(a+6,b+h);x.lineTo(a+6,b+62);x.quadraticCurveTo(a+w/2,b-32,a+w-6,b+62);x.lineTo(a+w-6,b+h);x.stroke();x.lineWidth=1;
+ // curtains with folds, gentle sway
+ const sway=Math.sin(t*.8)*3;
+ [[a-16,1],[a+w+16,-1]].forEach(c=>{const cx0=c[0],dir=c[1];
+  x.fillStyle=grad(cx0,b,cx0+44*dir,b,[[0,'#5e2f35'],[1,'#3c1e24']]);
+  x.beginPath();x.moveTo(cx0,b+6);x.quadraticCurveTo(cx0+40*dir,b+70,cx0+30*dir+sway,b+190);
+  x.quadraticCurveTo(cx0+22*dir+sway,b+270,cx0+8*dir,b+h+22);x.lineTo(cx0-8*dir,b+h+22);
+  x.quadraticCurveTo(cx0-4*dir,b+160,cx0,b+6);x.fill();
+  x.strokeStyle='rgba(0,0,0,.35)';
+  for(let i=1;i<4;i++){x.beginPath();x.moveTo(cx0+i*9*dir,b+16);
+   x.quadraticCurveTo(cx0+i*10*dir+sway,b+180,cx0+i*4*dir,b+h+14);x.stroke();}
+  x.fillStyle='#c9a35c';x.fillRect(cx0-2,b+196,34*dir,7);});
+ x.fillStyle='#8a6a35';x.fillRect(a-26,b-2,w+52,7);
+ x.fillStyle='#c9a35c';[a-30,a+w+30].forEach(cx=>{x.beginPath();x.arc(cx,b+2,7,0,7);x.fill();});
+ // sill with tiny gears + pocket watch
+ woodRect(a-8,b+h,w+16,13,'#5a4028','#3a2812',5);
+ gear(a+34,b+h-8,11,8,t*.25,'#a97c50');gear(a+58,b+h-6,8,7,-t*.35,'#8a6a35');
+ x.strokeStyle='#c9a35c';x.beginPath();x.arc(a+w-34,b+h-12,11,0,7);x.stroke();
+ x.fillStyle='#f2e7d5';x.beginPath();x.arc(a+w-34,b+h-12,9,0,7);x.fill();
+ x.strokeStyle='#33241a';x.beginPath();x.moveTo(a+w-34,b+h-12);x.lineTo(a+w-30,b+h-18);x.stroke();
+}
+function ornateFrame(a,b,w,h){shadow(a+w/2,b+h+10,w*.55,9,.3);
+ x.fillStyle=grad(a,b,a+w,b+h,[[0,'#a97c50'],[.5,'#7d5a30'],[1,'#96703c']]);x.fillRect(a,b,w,h);
+ x.strokeStyle='rgba(255,226,170,.5)';x.strokeRect(a+3.5,b+3.5,w-7,h-7);
+ x.strokeStyle='rgba(40,24,8,.6)';x.strokeRect(a+9.5,b+9.5,w-19,h-19);
+ x.fillStyle='#c9a35c';[[a+8,b+8],[a+w-8,b+8],[a+8,b+h-8],[a+w-8,b+h-8]].forEach(c=>{
+  x.beginPath();x.arc(c[0],c[1],5,0,7);x.fill();});}
+function drawPaintings(t){
+ const P=[[388,'…rises',0],[518,'…watches',1],[648,'…falls',2]];
+ P.forEach(p=>{const a=p[0],b=112,w=112,h=152;ornateFrame(a,b,w,h);
+  x.save();x.beginPath();x.rect(a+13,b+13,w-26,h-42);x.clip();
+  x.fillStyle=grad(0,b,0,b+h,[[0,'#1d2c49'],[1,'#2c3f63']]);x.fillRect(a+13,b+13,w-26,h-42);
+  if(p[2]===0){x.fillStyle='#f4ead0';x.beginPath();x.arc(a+62,b+52,23,0,7);x.fill();
+   x.fillStyle='#1d2c49';x.beginPath();x.arc(a+74,b+44,20,0,7);x.fill();
+   x.fillStyle='#0e1830';x.beginPath();x.moveTo(a+13,b+110);
+   [[30,88],[48,72],[66,90],[86,110]].forEach(q=>x.lineTo(a+q[0],b+q[1]));x.lineTo(a+99,b+110);x.fill();
+   x.fillStyle='#f2c979';[[38,96],[58,90],[76,100]].forEach(q=>x.fillRect(a+q[0],b+q[1],4,5));}
+  if(p[2]===1){const cx=a+56,cy=b+62;
+   x.strokeStyle='rgba(255,233,189,.55)';for(let i=0;i<12;i++){const an=i/12*Math.PI*2;
+    x.beginPath();x.moveTo(cx+Math.cos(an)*34,cy+Math.sin(an)*26);
+    x.lineTo(cx+Math.cos(an)*42,cy+Math.sin(an)*32);x.stroke();}
+   x.fillStyle='#efe3c8';x.beginPath();x.ellipse(cx,cy,36,23,0,0,7);x.fill();
+   const look=Math.sin(t*.6)*4;
+   x.fillStyle='#7d5a30';x.beginPath();x.arc(cx+look,cy,15,0,7);x.fill();
+   x.fillStyle='#17100a';x.beginPath();x.arc(cx+look,cy,7.5,0,7);x.fill();
+   x.fillStyle='#fff';x.beginPath();x.arc(cx+look+3,cy-3,2.6,0,7);x.fill();
+   x.strokeStyle='#33241a';x.lineWidth=2;x.beginPath();x.ellipse(cx,cy,36,23,0,Math.PI*1.08,Math.PI*1.92);x.stroke();x.lineWidth=1;}
+  if(p[2]===2){for(let row=0;row<4;row++){x.strokeStyle=row%2?'#9fc3e8':'#d9ecff';x.lineWidth=4;
+    x.beginPath();for(let px2=0;px2<=86;px2+=4){const py2=b+38+row*20+Math.sin(px2*.16+t*1.6+row)*5;
+     px2===0?x.moveTo(a+13+px2,py2):x.lineTo(a+13+px2,py2);}x.stroke();}
+   x.lineWidth=1;x.fillStyle='rgba(255,255,255,.85)';
+   const r=rng(4);for(let i=0;i<22;i++){x.beginPath();x.arc(a+18+r()*76,b+30+r()*72,1.8,0,7);x.fill();}}
+  poly([[a+24,b+110],[a+58,b+13],[a+74,b+13],[a+40,b+110]],'rgba(255,255,255,.06)');
+  x.restore();
+  // title plate
+  x.fillStyle=grad(a,b+h-26,a,b+h,[[0,'#8a6a35'],[1,'#64471f']]);x.fillRect(a+16,b+h-26,w-32,18);
+  x.fillStyle='#ffe9bd';x.font='italic 14px Georgia';x.textAlign='center';x.fillText(p[1],a+w/2,b+h-12);});
+ // wall gears ornament between paintings and clock
+ gear(782,150,20,9,t*.18,'rgba(169,124,80,.85)');
+ gear(776,196,13,8,-t*.26,'rgba(138,106,53,.85)');
+}
+function drawClock(t){
+ const a=800,b=86,w=118;
+ shadow(a+w/2,522,86,15,.42);
+ // side face (volume)
+ poly([[a+w,b+34],[a+w+17,b+18],[a+w+17,500],[a+w,516]],'#33241a');
+ // case
+ x.fillStyle=grad(a,b,a+w,b,[[0,'#5a3d22'],[.5,'#6e4c2a'],[1,'#452d16']]);
+ x.beginPath();x.moveTo(a,516);x.lineTo(a,b+52);x.quadraticCurveTo(a+w/2,b-16,a+w,b+52);x.lineTo(a+w,516);x.closePath();x.fill();
+ x.strokeStyle='rgba(255,214,160,.18)';x.stroke();
+ // finials
+ [a+8,a+w/2,a+w-8].forEach((cx,i)=>{x.fillStyle='#c9a35c';
+  x.beginPath();x.arc(cx,b+(i===1?-2:26),i===1?8:6,0,7);x.fill();
+  x.fillRect(cx-2,b+(i===1?4:30),4,10);});
+ // face
+ const cx=a+w/2,cy=b+88;
+ x.fillStyle='#2c1f14';x.beginPath();x.arc(cx,cy,54,0,7);x.fill();
+ x.strokeStyle=grad(cx-54,cy-54,cx+54,cy+54,[[0,'#e8c987'],[.5,'#a97c50'],[1,'#e8c987']]);
+ x.lineWidth=6;x.beginPath();x.arc(cx,cy,51,0,7);x.stroke();x.lineWidth=1;
+ x.fillStyle=grad(cx,cy-48,cx,cy+48,[[0,'#f7efdb'],[1,'#e3d3ae']]);
+ x.beginPath();x.arc(cx,cy,47,0,7);x.fill();
+ const ROMAN=['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI'];
+ x.fillStyle='#33241a';x.font='bold 12px Georgia';x.textAlign='center';
+ ROMAN.forEach((rn,i)=>{const an=i*Math.PI/6-Math.PI/2;
+  x.fillText(rn,cx+Math.cos(an)*36,cy+Math.sin(an)*36+4);});
+ x.strokeStyle='rgba(51,36,26,.55)';
+ for(let i=0;i<60;i++){const an=i*Math.PI/30,r1=i%5?43:40;
+  x.beginPath();x.moveTo(cx+Math.cos(an)*r1,cy+Math.sin(an)*r1);
+  x.lineTo(cx+Math.cos(an)*46,cy+Math.sin(an)*46);x.stroke();}
+ // hands stopped 9:41 (or midnight when won)
+ const hr=S.won?0:9.68,mn=S.won?0:41;
+ x.strokeStyle='#241a12';x.lineCap='round';
+ x.lineWidth=6;x.beginPath();x.moveTo(cx,cy);
+ x.lineTo(cx+Math.cos(hr*Math.PI/6-Math.PI/2)*25,cy+Math.sin(hr*Math.PI/6-Math.PI/2)*25);x.stroke();
+ x.lineWidth=4;x.beginPath();x.moveTo(cx,cy);
+ x.lineTo(cx+Math.cos(mn*Math.PI/30-Math.PI/2)*38,cy+Math.sin(mn*Math.PI/30-Math.PI/2)*38);x.stroke();
+ x.lineCap='butt';x.lineWidth=1;
+ x.fillStyle='#a97c50';x.beginPath();x.arc(cx,cy,5.5,0,7);x.fill();
+ // winding socket
+ const sockGlow=S.bellDone&&!S.won;
+ if(sockGlow){const g=x.createRadialGradient(cx,cy+30,2,cx,cy+30,26);
+  g.addColorStop(0,'rgba(255,217,138,.8)');g.addColorStop(1,'rgba(255,217,138,0)');
+  x.fillStyle=g;x.fillRect(cx-28,cy+2,56,56);}
+ x.fillStyle='#17100a';x.beginPath();x.arc(cx,cy+30,6,0,7);x.fill();
+ x.strokeStyle='#c9a35c';x.strokeRect(cx-3.5,cy+26.5,7,7);
+ // glass pendulum door
+ woodRect(a+14,b+158,w-28,238,'#4a3018','#33200f',11);
+ x.fillStyle=grad(a,b+166,a,b+388,[[0,'#1c150e'],[1,'#2b2013']]);x.fillRect(a+22,b+166,w-44,222);
+ const swing=Math.sin(t*2.2)*(S.won?.5:.34);
+ const px2=cx+Math.sin(swing)*118,py2=b+166+Math.cos(swing)*196;
+ x.strokeStyle='#c9a35c';x.lineWidth=3;x.beginPath();x.moveTo(cx,b+170);x.lineTo(px2,py2);x.stroke();x.lineWidth=1;
+ x.fillStyle=grad(px2-20,py2-20,px2+20,py2+20,[[0,'#e8c987'],[.55,'#a97c50'],[1,'#7d5a30']]);
+ x.beginPath();x.arc(px2,py2,20,0,7);x.fill();x.strokeStyle='rgba(60,40,14,.6)';x.stroke();
+ x.fillStyle='rgba(255,240,200,.75)';x.beginPath();x.arc(px2-6,py2-7,5,0,7);x.fill();
+ // weights + chains
+ [-26,26].forEach(dx=>{x.strokeStyle='rgba(201,163,92,.7)';x.setLineDash([3,3]);
+  x.beginPath();x.moveTo(cx+dx,b+170);x.lineTo(cx+dx,b+300);x.stroke();x.setLineDash([]);
+  x.fillStyle=grad(cx+dx-8,b+300,cx+dx+8,b+300,[[0,'#8a6a35'],[.5,'#c9a35c'],[1,'#64471f']]);
+  rr(cx+dx-8,b+300,16,52,7);x.fill();});
+ // glass reflection + frame
+ poly([[a+30,b+388],[a+58,b+166],[a+72,b+166],[a+44,b+388]],'rgba(200,220,255,.08)');
+ x.strokeStyle='rgba(201,163,92,.5)';x.strokeRect(a+22.5,b+166.5,w-45,221);
+ // base plinth
+ woodRect(a-7,492,w+14,26,'#543d24','#38260f',13);
+ x.fillStyle='#2b1e12';x.fillRect(a-11,514,w+22,8);
+}
+function drawShelf(t){
+ const a=946,b=112,w=140,h=392;
+ shadow(a+w/2,b+h+12,92,14,.4);
+ poly([[a+w,b+10],[a+w+15,b-4],[a+w+15,b+h-14],[a+w,b+h]],'#2b1e12'); // side
+ woodRect(a,b,w,h,'#543d24','#38260f',17);
+ x.fillStyle=grad(a,b,a,b+16,[[0,'#6e4c2a'],[1,'#4a3018']]);x.fillRect(a-6,b-10,w+12,16);
+ const cols=['#7a3b32','#33526b','#4c6b3a','#8a6a35','#5b3a6b','#96452e','#2e5e5a','#6b2f3a'];
+ const r=rng(23);
+ for(let s=0;s<4;s++){const sy=b+18+s*94;
+  x.fillStyle='#1d150f';x.fillRect(a+10,sy,w-20,78);
+  x.fillStyle=grad(0,sy,0,sy+78,[[0,'rgba(0,0,0,.55)'],[.25,'rgba(0,0,0,0)']]);
+  x.fillRect(a+10,sy,w-20,78);
+  let bx=a+15;
+  while(bx<a+w-26){const bw=9+r()*8,bh=52+r()*20,lean=r()<.1?.12:0;
+   x.save();x.translate(bx+bw/2,sy+76);x.rotate(lean);
+   x.fillStyle=cols[Math.floor(r()*cols.length)];x.fillRect(-bw/2,-bh,bw,bh);
+   x.fillStyle='rgba(232,201,135,.8)';x.fillRect(-bw/2,-bh+7,bw,2.4);x.fillRect(-bw/2,-13,bw,2.4);
+   x.fillStyle='rgba(255,255,255,.13)';x.fillRect(-bw/2,-bh,2.4,bh);
+   x.restore();bx+=bw+2.5;if(r()<.14)bx+=13;}
+  woodRect(a+6,sy+76,w-12,10,'#6e4c2a','#452d16',s+3);}
+ // globe + hourglass on top shelf area / crown
+ const gx=a+34,gy=b-34;
+ x.strokeStyle='#8a6a35';x.lineWidth=3;x.beginPath();x.arc(gx,gy,21,.4,2.6);x.stroke();x.lineWidth=1;
+ x.fillStyle=grad(gx-20,gy-20,gx+20,gy+20,[[0,'#4a7a9e'],[1,'#2c4a66']]);
+ x.beginPath();x.arc(gx,gy,19,0,7);x.fill();
+ x.fillStyle='#7a9e5e';[[gx-8,gy-6,8],[gx+7,gy+3,6],[gx-2,gy+10,5]].forEach(c=>{
+  x.beginPath();x.ellipse(c[0],c[1],c[2],c[2]*.62,.5,0,7);x.fill();});
+ x.fillStyle='#543d24';x.fillRect(gx-13,gy+20,26,5);
+ const hx=a+w-30,hy=b-52;
+ x.fillStyle='#543d24';x.fillRect(hx-12,hy,24,5);x.fillRect(hx-12,hy+38,24,5);
+ x.fillStyle='rgba(210,230,245,.35)';
+ x.beginPath();x.moveTo(hx-9,hy+5);x.lineTo(hx+9,hy+5);x.lineTo(hx+2,hy+21);x.lineTo(hx+9,hy+38);
+ x.lineTo(hx-9,hy+38);x.lineTo(hx-2,hy+21);x.closePath();x.fill();
+ x.fillStyle='#e8c987';const sand=(t%24)/24;
+ x.beginPath();x.moveTo(hx-7,hy+8+sand*9);x.lineTo(hx+7,hy+8+sand*9);x.lineTo(hx,hy+20);x.closePath();x.fill();
+ x.beginPath();x.ellipse(hx,hy+36,7*(0.4+sand*.6),3.4,0,0,7);x.fill();
+ // leaning ladder
+ x.strokeStyle='#4a3018';x.lineWidth=6;
+ x.beginPath();x.moveTo(a-24,512);x.lineTo(a+16,150);x.stroke();
+ x.beginPath();x.moveTo(a+8,512);x.lineTo(a+44,150);x.stroke();x.lineWidth=4;
+ for(let i=0;i<7;i++){const f=i/7;x.beginPath();
+  x.moveTo(a-24+40*f,512-362*f);x.lineTo(a+8+36*f,512-362*f);x.stroke();}
+ x.lineWidth=1;
+}
+function drawDoor(t){
+ const a=1128,b=148,w=122,h=474;
+ shadow(a+w/2,b+h+10,86,14,.42);
+ // stone arch surround
+ x.fillStyle=grad(a-14,b-20,a+w+14,b+h,[[0,'#5c564c'],[1,'#3d382f']]);
+ x.beginPath();x.moveTo(a-14,b+h);x.lineTo(a-14,b+54);
+ x.quadraticCurveTo(a+w/2,b-44,a+w+14,b+54);x.lineTo(a+w+14,b+h);x.closePath();x.fill();
+ x.strokeStyle='rgba(0,0,0,.45)';
+ for(let i=0;i<7;i++){x.beginPath();x.moveTo(a-14,b+70+i*58);x.lineTo(a+w+14,b+70+i*58);x.stroke();}
+ const r=rng(41);x.fillStyle='rgba(255,255,255,.06)';
+ for(let i=0;i<46;i++)x.fillRect(a-10+r()*(w+20),b+r()*h,3,2);
+ // opening glow when won
+ if(S.door>0){const g=grad(a,b,a+w,b,[[0,'#fff3cf'],[1,'#f2c979']]);
+  x.fillStyle=g;x.beginPath();x.moveTo(a,b+h);x.lineTo(a,b+56);
+  x.quadraticCurveTo(a+w/2,b-30,a+w,b+56);x.lineTo(a+w,b+h);x.closePath();x.fill();
+  const lg=x.createRadialGradient(a+w/2,b+240,20,a+w/2,b+240,330);
+  lg.addColorStop(0,'rgba(255,220,150,.5)');lg.addColorStop(1,'rgba(255,220,150,0)');
+  x.fillStyle=lg;x.fillRect(a-300,b-60,560,620);}
+ // door leaf (slides/swings via door 0..1 as light reveal + leaf shift)
+ const shift=S.door*w*.82;
+ x.save();x.beginPath();x.moveTo(a,b+h);x.lineTo(a,b+56);
+ x.quadraticCurveTo(a+w/2,b-30,a+w,b+56);x.lineTo(a+w,b+h);x.closePath();x.clip();
+ x.translate(-shift,0);
+ for(let i=0;i<5;i++)woodRect(a+i*(w/5),b-34,w/5+1,h+40,
+  i%2?'#54371e':'#5f4023',i%2?'#38240f':'#402a13',50+i);
+ x.strokeStyle='rgba(0,0,0,.5)';x.lineWidth=2;
+ for(let i=1;i<5;i++){x.beginPath();x.moveTo(a+i*w/5,b-20);x.lineTo(a+i*w/5,b+h);x.stroke();}
+ x.lineWidth=1;
+ // iron bands + studs
+ [b+92,b+248,b+404].forEach(by=>{x.fillStyle=grad(a,by,a,by+20,[[0,'#3d4148'],[1,'#1e2126']]);
+  x.fillRect(a,by,w,20);x.fillStyle='#9aa3ad';
+  for(let i=0;i<6;i++){x.beginPath();x.arc(a+12+i*20,by+10,3.4,0,7);x.fill();}});
+ // bell plate + ring handle
+ const px2=a+w/2,py2=b+196;
+ x.fillStyle=grad(px2-24,py2-30,px2+24,py2+30,[[0,'#c9a35c'],[1,'#7d5a30']]);
+ x.beginPath();x.moveTo(px2-27,py2+20);x.quadraticCurveTo(px2-25,py2-14,px2,py2-27);
+ x.quadraticCurveTo(px2+25,py2-14,px2+27,py2+20);x.closePath();x.fill();
+ x.fillRect(px2-30,py2+18,60,7);
+ x.fillStyle='#54371e';x.beginPath();x.arc(px2,py2+2,7,0,7);x.fill();
+ x.strokeStyle='#2c2f36';x.lineWidth=6;x.beginPath();x.arc(px2,py2+44,17,.15*Math.PI,.95*Math.PI);x.stroke();x.lineWidth=1;
+ x.fillStyle='#c9a35c';x.beginPath();x.arc(px2,py2+28,6,0,7);x.fill();
+ x.restore();
+ // light seam under door
+ if(!S.won){x.fillStyle='rgba(255,220,150,.75)';x.fillRect(a+4,b+h-4,w-8,3);
+  const g=grad(0,b+h,0,b+h+44,[[0,'rgba(255,220,150,.28)'],[1,'rgba(255,220,150,0)']]);
+  poly([[a,b+h],[a+w,b+h],[a+w+34,b+h+46],[a-34,b+h+46]],g);}
+ // stone step
+ poly([[a-22,b+h],[a+w+22,b+h],[a+w+38,b+h+22],[a-38,b+h+22]],'#4c463c');
+ poly([[a-38,b+h+22],[a+w+38,b+h+22],[a+w+38,b+h+30],[a-38,b+h+30]],'#332e26');
+}
+function drawDesk(t){
+ const sh=S.shake?Math.sin(Date.now()/28)*4:0;
+ shadow(430,672,300,20,.45);
+ // legs (turned)
+ [196,632].forEach(lx=>{x.fillStyle=grad(lx,560,lx+30,560,[[0,'#54371e'],[.5,'#6e4c2a'],[1,'#38240f']]);
+  x.fillRect(lx,556,30,104);x.fillStyle='#452d16';
+  [578,612,644].forEach(ly=>x.fillRect(lx-3,ly,36,8));});
+ // body front + side
+ poly([[668,512],[700,540],[700,648],[668,660]],'#38240f');
+ woodRect(178,540,492,122,'#5a3d22','#3d2812',19);
+ // top surface (perspective slab)
+ poly([[168,540],[678,540],[706,508],[196,508]],grad(0,508,0,540,[[0,'#7a5636'],[1,'#5a3d22']]));
+ poly([[168,540],[678,540],[678,552],[168,552]],'#452d16');
+ x.strokeStyle='rgba(30,16,6,.3)';
+ for(let i=0;i<7;i++){x.beginPath();x.moveTo(196+i*72,510);x.lineTo(176+i*72,538);x.stroke();}
+ // side drawers with knobs
+ [[196,560],[566,560]].forEach(d=>{woodRect(d[0],d[1],92,40,'#64471f','#452d16',21);
+  woodRect(d[0],d[1]+48,92,40,'#5a3d22','#3d2812',22);
+  [d[1]+20,d[1]+68].forEach(ky=>{x.fillStyle='#c9a35c';
+   x.beginPath();x.arc(d[0]+46,ky,6,0,7);x.fill();
+   x.fillStyle='rgba(255,240,200,.8)';x.beginPath();x.arc(d[0]+44,ky-2,2,0,7);x.fill();});});
+ // centre symbol-dial drawer (lock 1)
+ x.save();x.translate(sh,0);
+ woodRect(300,556,252,96,'#64471f','#452d16',25);
+ x.strokeStyle='rgba(201,163,92,.65)';x.lineWidth=2;x.strokeRect(308.5,564.5,236,80);x.lineWidth=1;
+ x.fillStyle=S.lock>=1?'#a8d8a8':'#e8c987';x.font='bold 14px Georgia';x.textAlign='center';
+ x.fillText(S.lock>=1?'🔓 drawer open':'🔒 symbol dial — click plate to try',426,582);
+ S.dial.forEach((d,i)=>{const dx=322+i*58;
+  // brass wheel
+  x.fillStyle=grad(dx,588,dx,634,[[0,'#3a2c1a'],[1,'#1d150f']]);rr(dx,588,50,46,9);x.fill();
+  x.strokeStyle=grad(dx,588,dx+50,634,[[0,'#e8c987'],[1,'#8a6a35']]);x.lineWidth=2.4;
+  rr(dx+1,589,48,44,8);x.stroke();x.lineWidth=1;
+  x.fillStyle='rgba(255,233,189,.16)';x.fillRect(dx+5,592,40,7);
+  x.fillStyle='#ffe9bd';x.font='25px Georgia';x.fillText(SYM[d].split(' ')[0],dx+25,622);
+  x.fillStyle='rgba(255,233,189,.55)';x.font='10px Georgia';
+  x.fillText('▲',dx+25,599);});
+ x.restore();
+ // open ledger on desk
+ x.save();x.translate(318,502);x.rotate(-.045);
+ shadow(0,16,118,10,.35);
+ x.fillStyle='#54371e';rr(-118,-34,236,58,5);x.fill();
+ x.fillStyle=grad(-112,-30,0,20,[[0,'#f4ead0'],[1,'#e0cfa8']]);rr(-112,-30,110,50,4);x.fill();
+ x.fillStyle=grad(2,-30,112,20,[[0,'#efe3c8'],[1,'#d8c49c']]);rr(2,-30,110,50,4);x.fill();
+ x.strokeStyle='rgba(90,64,40,.5)';
+ for(let i=0;i<4;i++){x.beginPath();x.moveTo(-100,-18+i*10);x.lineTo(-16,-18+i*10);x.stroke();
+  x.beginPath();x.moveTo(14,-18+i*10);x.lineTo(98,-18+i*10);x.stroke();}
+ x.fillStyle='#4a3520';x.font='italic bold 13.5px Georgia';x.textAlign='center';
+ x.fillText('“last, what opens,',-57,-8);x.fillText('never pictured.”',-57,7);
+ x.font='bold 15px Georgia';x.fillText('9 · 41 · 7',57,-2);
+ x.font='italic 11px Georgia';x.fillText('torn page: seven',57,13);
+ x.restore();
+ // inkwell, quill, magnifier, gears, pocket watch
+ x.fillStyle='#1e2126';rr(452,492,26,20,4);x.fill();x.fillStyle='#0f1420';x.beginPath();x.ellipse(465,494,10,4,0,0,7);x.fill();
+ x.strokeStyle='#e9dcc0';x.lineWidth=2.4;x.beginPath();x.moveTo(466,494);
+ x.quadraticCurveTo(492,462,516,458);x.stroke();x.lineWidth=1;
+ x.fillStyle='rgba(233,220,192,.85)';x.beginPath();x.moveTo(516,458);
+ x.quadraticCurveTo(492,470,478,486);x.quadraticCurveTo(500,478,516,458);x.fill();
+ x.strokeStyle='#c9a35c';x.lineWidth=3.4;x.beginPath();x.arc(214,524,14,0,7);x.stroke();
+ x.beginPath();x.moveTo(224,534);x.lineTo(240,548);x.stroke();x.lineWidth=1;
+ x.fillStyle='rgba(200,220,255,.18)';x.beginPath();x.arc(214,524,12,0,7);x.fill();
+ gear(486,526,12,8,t*.3,'#a97c50');gear(508,531,9,7,-t*.42,'#8a6a35');
+ // three bells (memory puzzle) on a stand
+ x.fillStyle='#38240f';x.fillRect(596,466,8,46);x.fillRect(676,466,8,46);x.fillRect(590,460,100,8);
+ const bellX=[618,640,662],bellR=[10,13,16];
+ bellX.forEach((bx,i)=>{const flash=S.bellFlash===i&&Date.now()<S.bellUntil;
+  const done=S.bellDone;
+  if(flash||done){const g=x.createRadialGradient(bx,486,2,bx,486,34);
+   g.addColorStop(0,flash?'rgba(255,217,138,.85)':'rgba(168,216,168,.4)');
+   g.addColorStop(1,'rgba(255,217,138,0)');x.fillStyle=g;x.fillRect(bx-36,450,72,72);}
+  x.strokeStyle='#8a6a35';x.beginPath();x.moveTo(bx,468);x.lineTo(bx,478);x.stroke();
+  const r=bellR[i];
+  x.fillStyle=grad(bx-r,478,bx+r,478,[[0,'#8a6a35'],[.45,'#e8c987'],[1,'#7d5a30']]);
+  x.beginPath();x.moveTo(bx-r,478+r*1.5);x.quadraticCurveTo(bx-r,478,bx,478);
+  x.quadraticCurveTo(bx+r,478,bx+r,478+r*1.5);x.lineTo(bx+r+3,478+r*1.5+4);
+  x.lineTo(bx-r-3,478+r*1.5+4);x.closePath();x.fill();
+  x.fillStyle='#54371e';x.beginPath();x.arc(bx,478+r*1.5+7,3.4,0,7);x.fill();});
+ // banker's lamp: brass stem, green glass shade, warm pool
+ const flick=.94+Math.sin(t*13)*.02+Math.sin(t*29)*.015;
+ const lg=x.createRadialGradient(540,452,8,540,452,230);
+ lg.addColorStop(0,`rgba(255,205,120,${.5*flick})`);lg.addColorStop(1,'rgba(255,205,120,0)');
+ x.fillStyle=lg;x.fillRect(300,222,480,320);
+ shadow(540,516,34,7,.4);
+ x.fillStyle=grad(522,506,558,506,[[0,'#8a6a35'],[.5,'#c9a35c'],[1,'#64471f']]);
+ x.beginPath();x.ellipse(540,510,24,7,0,0,7);x.fill();
+ x.strokeStyle='#a97c50';x.lineWidth=5;x.beginPath();x.moveTo(540,508);
+ x.quadraticCurveTo(540,470,528,452);x.stroke();x.lineWidth=1;
+ x.fillStyle=grad(494,428,568,462,[[0,'#2e6b4f'],[.55,'#3f8a66'],[1,'#24543e']]);
+ x.beginPath();x.ellipse(531,448,42,19,-.12,Math.PI,0);x.closePath();x.fill();
+ x.fillStyle=`rgba(255,226,160,${.85*flick})`;
+ x.beginPath();x.ellipse(531,450,38,7,-.12,0,7);x.fill();
+}
+function drawSafe(t){
+ const a=728,b=496,w=216,h=176;
+ shadow(a+w/2,b+h+16,140,17,.48);
+ // stone plinth
+ poly([[a-14,b+h],[a+w+14,b+h],[a+w+26,b+h+20],[a-26,b+h+20]],'#4c463c');
+ poly([[a-26,b+h+20],[a+w+26,b+h+20],[a+w+26,b+h+29],[a-26,b+h+29]],'#332e26');
+ // top + side faces (volume)
+ poly([[a,b],[a+26,b-22],[a+w+26,b-22],[a+w,b]],grad(a,b-22,a,b,[[0,'#565d66'],[1,'#3d434b']]));
+ poly([[a+w,b],[a+w+26,b-22],[a+w+26,b+h-22],[a+w,b+h]],grad(a+w,b,a+w+26,b,[[0,'#2c3038'],[1,'#1e2126']]));
+ // front steel door
+ x.fillStyle=grad(a,b,a+w,b+h,[[0,'#454c56'],[.5,'#394049'],[1,'#2a2f37']]);x.fillRect(a,b,w,h);
+ x.strokeStyle='rgba(210,225,245,.28)';x.strokeRect(a+7.5,b+7.5,w-15,h-15);
+ x.strokeStyle='rgba(0,0,0,.55)';x.strokeRect(a+13.5,b+13.5,w-27,h-27);
+ // brushed metal streaks
+ const r=rng(61);x.strokeStyle='rgba(255,255,255,.05)';
+ for(let i=0;i<26;i++){const yy=b+12+r()*(h-24);x.beginPath();x.moveTo(a+14,yy);x.lineTo(a+w-14,yy+r()*3-1.5);x.stroke();}
+ // rivets
+ x.fillStyle='#9aa3ad';
+ [[a+18,b+18],[a+w-18,b+18],[a+18,b+h-18],[a+w-18,b+h-18],[a+w/2,b+18],[a+w/2,b+h-18]].forEach(c=>{
+  x.beginPath();x.arc(c[0],c[1],4,0,7);x.fill();
+  x.fillStyle='rgba(255,255,255,.7)';x.beginPath();x.arc(c[0]-1.2,c[1]-1.2,1.4,0,7);x.fill();x.fillStyle='#9aa3ad';});
+ // hinges
+ [b+34,b+h-58].forEach(hy=>{x.fillStyle=grad(a,hy,a+16,hy,[[0,'#565d66'],[1,'#23262c']]);
+  rr(a-4,hy,20,26,4);x.fill();x.fillStyle='#171a1f';x.beginPath();x.arc(a+6,hy+13,4,0,7);x.fill();});
+ // wheel handle (rotates open)
+ const wx=a+62,wy=b+88,rot=S.lock>=2?2.4:Math.sin(t*.7)*.03;
+ x.save();x.translate(wx,wy);x.rotate(rot);
+ x.strokeStyle=grad(-34,-34,34,34,[[0,'#c7d2de'],[1,'#6b7684']]);x.lineWidth=7;
+ x.beginPath();x.arc(0,0,33,0,7);x.stroke();x.lineWidth=5;
+ for(let i=0;i<3;i++){const an=i*Math.PI*2/3;x.beginPath();x.moveTo(0,0);
+  x.lineTo(Math.cos(an)*33,Math.sin(an)*33);x.stroke();}
+ x.lineWidth=1;x.fillStyle='#9aa3ad';x.beginPath();x.arc(0,0,9,0,7);x.fill();x.restore();
+ // key slot + inserted brass key
+ const kx=a+62,ky=b+148;
+ x.fillStyle='#14171c';x.beginPath();x.arc(kx,ky,8,0,7);x.fill();
+ x.fillRect(kx-3,ky,6,13);x.strokeStyle='#9aa3ad';x.beginPath();x.arc(kx,ky,10,0,7);x.stroke();
+ if(S.keyIn){x.strokeStyle='#e8c987';x.lineWidth=4;x.beginPath();x.moveTo(kx,ky);x.lineTo(kx-30,ky+16);x.stroke();
+  x.lineWidth=3;x.beginPath();x.arc(kx-40,ky+21,10,0,7);x.stroke();x.lineWidth=1;
+  x.fillStyle='#a8d8a8';x.beginPath();x.arc(a+w-30,b+28,4,0,7);x.fill();}
+ else{x.fillStyle='rgba(255,120,110,.85)';x.beginPath();x.arc(a+w-30,b+28,4,0,7);x.fill();}
+ // keypad display + buttons
+ const px2=a+118;
+ x.fillStyle='#101820';rr(px2,b+22,82,30,6);x.fill();
+ x.strokeStyle='rgba(154,195,232,.5)';rr(px2,b+22,82,30,6);x.stroke();
+ x.fillStyle=S.lock>=2?'#a8d8a8':(S.keyIn?'#cfe3ff':'rgba(160,175,195,.45)');
+ x.font='bold 19px monospace';x.textAlign='center';
+ x.fillText(S.lock>=2?'OPEN':(S.keyIn?(S.pad||'____'):'· · · ·'),px2+41,b+44);
+ for(let rw=0;rw<3;rw++)for(let c=0;c<3;c++){
+  const bx=px2+c*29,by=b+62+rw*34;
+  x.fillStyle=grad(bx,by,bx,by+28,[[0,'#2c333d'],[1,'#171c23']]);rr(bx,by,25,28,6);x.fill();
+  x.strokeStyle='rgba(210,225,245,.22)';rr(bx+.5,by+.5,24,27,6);x.stroke();
+  x.fillStyle=S.keyIn&&S.lock<2?'#e8eef5':'rgba(200,212,226,.4)';
+  x.font='bold 15px monospace';x.fillText(rw*3+c+1,bx+12.5,by+19);}
+ x.fillStyle='rgba(232,238,245,.75)';x.font='12px Georgia';
+ x.fillText(S.lock>=2?'safe open':(S.keyIn?'enter code, click safe':'needs the brass key'),a+62,b+26);
+}
+function drawForeground(t){
+ // plant left
+ shadow(96,682,58,11,.4);
+ x.fillStyle=grad(58,612,134,612,[[0,'#8a5638'],[.5,'#a06844'],[1,'#6e422a']]);
+ x.beginPath();x.moveTo(60,612);x.lineTo(132,612);x.lineTo(120,676);x.lineTo(72,676);x.closePath();x.fill();
+ x.fillStyle='#7a4a32';x.fillRect(54,600,84,15);
+ x.fillStyle='#33241a';x.beginPath();x.ellipse(96,602,38,6,0,0,7);x.fill();
+ for(let i=0;i<11;i++){const an=-Math.PI/2+(i-5)*.24,len=86+((i*37)%46);
+  const ex=96+Math.cos(an)*len*.82,ey=600+Math.sin(an)*len;
+  x.strokeStyle=i%2?'#4c7a3a':'#5e8f47';x.lineWidth=4.4;
+  x.beginPath();x.moveTo(96,600);x.quadraticCurveTo(96+Math.cos(an)*len*.4,600+Math.sin(an)*len*.75,ex,ey);x.stroke();
+  x.fillStyle=i%2?'#5e8f47':'#6fa355';x.save();x.translate(ex,ey);x.rotate(an+.7);
+  x.beginPath();x.ellipse(0,0,15,5.4,0,0,7);x.fill();x.restore();}
+ x.lineWidth=1;
+ // sleeping cat on rug
+ const breathe=Math.sin(t*1.7)*1.6;
+ shadow(1044,692,62,10,.35);
+ x.fillStyle='#4a4038';x.beginPath();x.ellipse(1044,678-breathe*.4,52,21+breathe,0,0,7);x.fill();
+ x.fillStyle='#574c42';x.beginPath();x.arc(1000,668-breathe*.4,19,0,7);x.fill();
+ x.fillStyle='#4a4038';
+ [[986,654],[1010,652]].forEach(e=>{x.beginPath();x.moveTo(e[0]-7,e[1]+8);
+  x.lineTo(e[0],e[1]-8);x.lineTo(e[0]+8,e[1]+7);x.closePath();x.fill();});
+ x.strokeStyle='rgba(20,14,8,.65)';x.lineWidth=2;
+ x.beginPath();x.arc(992,668,5,.15*Math.PI,.85*Math.PI);x.stroke();
+ x.beginPath();x.arc(1008,668,5,.15*Math.PI,.85*Math.PI);x.stroke();x.lineWidth=1;
+ x.strokeStyle='#4a4038';x.lineWidth=8;x.lineCap='round';
+ x.beginPath();x.moveTo(1090,686);x.quadraticCurveTo(1122,682,1118+Math.sin(t*2.3)*5,660);x.stroke();
+ x.lineCap='butt';x.lineWidth=1;
+ x.strokeStyle='rgba(20,14,8,.35)';
+ for(let i=0;i<4;i++){x.beginPath();x.arc(1026+i*16,674-breathe*.4,13,Math.PI*1.15,Math.PI*1.75);x.stroke();}
+ // dust motes in light
+ const r=rng(77);x.fillStyle='rgba(255,233,189,.5)';
+ for(let i=0;i<34;i++){const dx0=240+r()*760,dy0=180+r()*430;
+  const dx=dx0+Math.sin(t*.35+i*1.9)*13,dy=dy0+Math.cos(t*.28+i*2.4)*9;
+  x.globalAlpha=.16+.3*Math.abs(Math.sin(t*.8+i));x.beginPath();x.arc(dx,dy,1.7,0,7);x.fill();}
+ x.globalAlpha=1;
+}
+// ---------- examine closeups ----------
+const CLOSEUPS={
+ window:{title:'Window',lines:['The moon is rising over the rooftops.','Cold glass, painted stars — and a crescent','exactly like the first painting.']},
+ paint:{title:'Three paintings',lines:['☾ “…rises”    ◉ “…watches”    ≈ “…falls”','Three titles, one sentence with its beginning','torn away. What completes it?']},
+ clock:{title:'Grandfather clock',lines:['Stopped at 9:41. The pendulum still swings.','A square winding socket waits in the face.','Something must be wound — in the right order.']},
+ shelf:{title:'Bookshelf',lines:['Horology, tides, locks. One spine is blank.','A decoy… or a promise. The globe and','hourglass keep their own quiet time.']},
+ ledger:{title:'The ledger',lines:['“last, what opens, never pictured.”','Margin numbers: 9 · 41 · 7','A torn page is marked: seven.']},
+ door:{title:'Final door',lines:['No keyhole — only a bell-shaped plate','and warm light breathing under the door.','It opens when the hour is understood.']}};
+function drawCloseup(t){
+ const c=CLOSEUPS[S.closeup];if(!c)return;
+ x.fillStyle='rgba(8,6,4,.66)';x.fillRect(0,0,1280,720);
+ const a=340,b=120,w=600,h=460;
+ shadow(640,b+h+18,320,18,.5);
+ x.fillStyle=grad(a,b,a,b+h,[[0,'#3a2c1c'],[1,'#261b10']]);rr(a,b,w,h,18);x.fill();
+ x.strokeStyle='rgba(201,163,92,.75)';x.lineWidth=2.4;rr(a+5,b+5,w-10,h-10,14);x.stroke();x.lineWidth=1;
+ // motif
+ x.save();x.translate(640,b+178);
+ if(S.closeup==='window'){x.fillStyle='#16233d';rr(-110,-120,220,240,10);x.fill();
+  x.fillStyle='#f4ead0';x.beginPath();x.arc(34,-52,44,0,7);x.fill();
+  x.fillStyle='#16233d';x.beginPath();x.arc(58,-66,39,0,7);x.fill();
+  x.fillStyle='#fff';const r=rng(3);for(let i=0;i<30;i++)x.fillRect(-100+r()*200,-110+r()*170,2.4,2.4);
+  x.fillStyle='#0c1424';x.fillRect(-110,66,220,54);
+  x.fillStyle='#f2c979';for(let i=0;i<9;i++)x.fillRect(-92+i*23,82+(i%3)*11,7,9);
+  x.strokeStyle='#17100a';x.lineWidth=9;x.strokeRect(-110,-120,220,240);
+  x.beginPath();x.moveTo(0,-120);x.lineTo(0,120);x.stroke();x.lineWidth=1;}
+ if(S.closeup==='paint'){['☾','◉','≈'].forEach((s,i)=>{const px2=(i-1)*168;
+   ornateFrame(px2-72,-108,144,196);x.fillStyle='#22304a';x.fillRect(px2-58,-94,116,140);
+   x.fillStyle='#ffe9bd';x.font='74px Georgia';x.textAlign='center';x.fillText(s,px2,4);
+   x.font='italic 19px Georgia';x.fillText(['…rises','…watches','…falls'][i],px2,74);});}
+ if(S.closeup==='clock'){x.fillStyle='#f2e7d5';x.beginPath();x.arc(0,-16,112,0,7);x.fill();
+  x.strokeStyle='#a97c50';x.lineWidth=10;x.beginPath();x.arc(0,-16,112,0,7);x.stroke();x.lineWidth=1;
+  const ROMAN=['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI'];
+  x.fillStyle='#33241a';x.font='bold 25px Georgia';x.textAlign='center';
+  ROMAN.forEach((rn,i)=>{const an=i*Math.PI/6-Math.PI/2;
+   x.fillText(rn,Math.cos(an)*84,-16+Math.sin(an)*84+8);});
+  x.strokeStyle='#241a12';x.lineCap='round';x.lineWidth=11;
+  x.beginPath();x.moveTo(0,-16);x.lineTo(Math.cos(9.68*Math.PI/6-Math.PI/2)*54,-16+Math.sin(9.68*Math.PI/6-Math.PI/2)*54);x.stroke();
+  x.lineWidth=7;x.beginPath();x.moveTo(0,-16);
+  x.lineTo(Math.cos(41*Math.PI/30-Math.PI/2)*82,-16+Math.sin(41*Math.PI/30-Math.PI/2)*82);x.stroke();
+  x.lineCap='butt';x.lineWidth=1;
+  x.fillStyle='#17100a';x.beginPath();x.arc(0,52,11,0,7);x.fill();
+  x.strokeStyle='#c9a35c';x.lineWidth=2.4;x.strokeRect(-6.5,45.5,13,13);x.lineWidth=1;}
+ if(S.closeup==='shelf'){const cols=['#7a3b32','#33526b','#4c6b3a','#8a6a35','#5b3a6b','#96452e','#e9dcc0','#2e5e5a'];
+  cols.forEach((col,i)=>{const bx=-196+i*50,bh=190+((i*53)%44);
+   x.fillStyle=col;x.fillRect(bx,104-bh,42,bh);
+   x.fillStyle='rgba(232,201,135,.85)';x.fillRect(bx,104-bh+16,42,4);x.fillRect(bx,78,42,4);
+   x.fillStyle='rgba(255,255,255,.14)';x.fillRect(bx,104-bh,6,bh);});
+  x.fillStyle='#54371e';x.fillRect(-220,104,440,16);}
+ if(S.closeup==='ledger'){x.fillStyle='#54371e';rr(-228,-104,456,216,8);x.fill();
+  x.fillStyle='#f4ead0';rr(-216,-92,210,192,6);x.fill();
+  x.fillStyle='#efe3c8';rr(6,-92,210,192,6);x.fill();
+  x.fillStyle='#4a3520';x.textAlign='center';x.font='italic bold 25px Georgia';
+  x.fillText('“last, what opens,',-111,-30);x.fillText('never pictured.”',-111,4);
+  x.font='italic 18px Georgia';x.fillText('— the clockmaker',-111,44);
+  x.font='bold 34px Georgia';x.fillText('9 · 41 · 7',111,-22);
+  x.font='italic 19px Georgia';x.fillText('torn page: seven',111,18);
+  x.strokeStyle='rgba(90,64,40,.45)';
+  for(let i=0;i<3;i++){x.beginPath();x.moveTo(36,48+i*20);x.lineTo(186,48+i*20);x.stroke();}}
+ if(S.closeup==='door'){for(let i=0;i<4;i++)woodRect(-104+i*52,-124,53,248,i%2?'#54371e':'#5f4023','#38240f',80+i);
+  [ -70,30].forEach(by=>{x.fillStyle='#23262c';x.fillRect(-104,by,208,24);
+   x.fillStyle='#9aa3ad';for(let i=0;i<6;i++){x.beginPath();x.arc(-84+i*34,by+12,4.4,0,7);x.fill();}});
+  x.fillStyle=grad(-30,-46,30,20,[[0,'#c9a35c'],[1,'#7d5a30']]);
+  x.beginPath();x.moveTo(-27,8);x.quadraticCurveTo(-27,-34,0,-48);
+  x.quadraticCurveTo(27,-34,27,8);x.closePath();x.fill();
+  x.fillStyle='#54371e';x.beginPath();x.arc(0,-12,9,0,7);x.fill();
+  x.strokeStyle='#2c2f36';x.lineWidth=7;x.beginPath();x.arc(0,34,21,.15*Math.PI,.95*Math.PI);x.stroke();x.lineWidth=1;}
+ x.restore();
+ x.fillStyle='#ffe9bd';x.font='bold 27px Georgia';x.textAlign='center';
+ x.fillText(c.title,640,b+330);
+ x.font='19px Georgia';x.fillStyle='#e6d5b3';
+ c.lines.forEach((ln,i)=>x.fillText(ln,640,b+364+i*27));
+ x.fillStyle='rgba(255,233,189,.65)';x.font='15px Georgia';
+ x.fillText('click anywhere to step back',640,b+h-22);
+}
+// ---------- main draw with parallax layers ----------
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function layer(f,t,fn){if(REDUCED){fn();return;}
+ const swayX=Math.sin(t*.45)*2.2,swayY=Math.cos(t*.38)*1.4;
+ const px=mouse.inside?(mouse.x-640)/640:0,py=mouse.inside?(mouse.y-360)/360:0;
+ x.save();x.translate((swayX-px*9)*f,(swayY-py*5)*f);fn();x.restore();}
 function draw(){
  const t=Date.now()/1000;
- // wall
- let g=x.createLinearGradient(0,0,0,720);g.addColorStop(0,'#4a3a2c');g.addColorStop(.7,'#3a2c20');g.addColorStop(1,'#241a12');x.fillStyle=g;x.fillRect(0,0,1280,720);
- x.strokeStyle='rgba(255,220,170,.08)';for(let i=0;i<9;i++){x.strokeRect(30+i*140,40,120,430);}
- // floor
- g=x.createLinearGradient(0,480,0,720);g.addColorStop(0,'#5a4028');g.addColorStop(1,'#33241a');x.fillStyle=g;x.fillRect(0,480,1280,240);
- x.strokeStyle='rgba(0,0,0,.3)';for(let i=0;i<12;i++){x.beginPath();x.moveTo(i*120,480);x.lineTo(i*120-60,720);x.stroke();}
- // rug
- x.fillStyle='#6e2f2a';x.beginPath();x.ellipse(640,640,430,62,0,0,7);x.fill();x.strokeStyle='#c9a35c';x.lineWidth=3;x.beginPath();x.ellipse(640,640,400,52,0,0,7);x.stroke();x.lineWidth=1;
- // window with moon
- wood(70,70,210,300,'#2c2118','#1d150f');x.fillStyle='#16233d';x.fillRect(88,88,174,264);
- x.fillStyle='#f4ead0';x.beginPath();x.arc(205,150,34,0,7);x.fill();x.fillStyle='#16233d';x.beginPath();x.arc(222,140,30,0,7);x.fill();
- x.fillStyle='#fff';for(let i=0;i<26;i++){x.globalAlpha=.4+.6*Math.abs(Math.sin(t+i));x.fillRect(95+(i*37)%160,95+(i*53)%240,2,2);}x.globalAlpha=1;
- x.strokeStyle='#0f0b08';x.lineWidth=8;x.strokeRect(88,88,174,264);x.beginPath();x.moveTo(175,88);x.lineTo(175,352);x.moveTo(88,220);x.lineTo(262,220);x.stroke();x.lineWidth=1;
- label('window — moon rises',175,392);
- // paintings
- const paints=[['☾','rises',330],['◉','watches',470],['≈','falls',610]];
- paints.forEach(p=>{wood(p[2],80,118,150,'#8a6a35','#5f4622');x.fillStyle='#22304a';x.fillRect(p[2]+10,90,98,110);x.font='54px Georgia';x.textAlign='center';x.fillStyle='#ffe9bd';x.fillText(p[0],p[2]+59,160);x.font='italic 16px Georgia';x.fillText(p[1],p[2]+59,218);});
- label('three paintings',530,258);
- // wall clock stopped 9:41
- shadow(830,300,80);x.fillStyle='#2c2118';x.beginPath();x.arc(830,180,82,0,7);x.fill();x.strokeStyle='#c9a35c';x.lineWidth=6;x.stroke();x.lineWidth=1;
- x.fillStyle='#f2e7d5';x.beginPath();x.arc(830,180,68,0,7);x.fill();x.fillStyle='#33241a';x.font='bold 20px Georgia';x.textAlign='center';
- for(let i=1;i<=12;i++){const a=i*Math.PI/6-Math.PI/2;x.fillText(i,830+Math.cos(a)*52,186+Math.sin(a)*52);}
- x.strokeStyle='#33241a';x.lineWidth=5;x.beginPath();x.moveTo(830,180);x.lineTo(830+Math.cos(9.68*Math.PI/6-Math.PI/2)*36,180+Math.sin(9.68*Math.PI/6-Math.PI/2)*36);x.stroke();
- x.lineWidth=3;x.beginPath();x.moveTo(830,180);x.lineTo(830+Math.cos(41*Math.PI/30-Math.PI/2)*54,180+Math.sin(41*Math.PI/30-Math.PI/2)*54);x.stroke();x.lineWidth=1;
- wood(790,258,80,120,'#4a3520','#2c1f14');x.fillStyle='#c9a35c';x.beginPath();x.arc(830+Math.sin(t*2)*8,340,16,0,7);x.fill();
- label('clock — stopped 9:41',830,404);
- // bookshelf
- wood(950,90,150,330,'#4a3520','#2c1f14');const cols=['#7a3b32','#33526b','#4c6b3a','#8a6a35','#5b3a6b','#96452e'];
- for(let s=0;s<4;s++){x.fillStyle='#1d150f';x.fillRect(962,120+s*78,126,58);for(let i=0;i<7;i++){x.fillStyle=cols[(i+s)%6];x.fillRect(968+i*17,128+s*78,13,50);}}
- label('bookshelf',1025,448);
- // desk + ledger + lamp
- shadow(430,610,260);wood(190,470,480,26,'#6b4a2c','#4a3018');wood(215,496,34,110,'#4a3018','#33200f');wood(610,496,34,110,'#4a3018','#33200f');
- x.fillStyle='#efe3c8';rr(300,428,190,48,4);x.fill();x.strokeStyle='#8a6a35';x.stroke();x.fillStyle='#4a3520';x.font='italic 15px Georgia';x.textAlign='center';
- x.fillText('ledger: “last, what opens,',395,448);x.fillText('never pictured.”  9 · 41 · 7',395,468);
- // lamp glow
- const lg=x.createRadialGradient(590,400,10,590,400,190);lg.addColorStop(0,'rgba(255,205,120,.55)');lg.addColorStop(1,'rgba(255,205,120,0)');x.fillStyle=lg;x.fillRect(380,200,420,320);
- x.strokeStyle='#c9a35c';x.lineWidth=5;x.beginPath();x.moveTo(590,470);x.lineTo(590,405);x.stroke();x.lineWidth=1;x.fillStyle='#e8b96a';x.beginPath();x.moveTo(555,405);x.lineTo(625,405);x.lineTo(608,368);x.lineTo(572,368);x.closePath();x.fill();
- label('desk & ledger',430,632);
- // drawer with symbol dial (lock 1)
- const sh=S.shake?Math.sin(Date.now()/30)*4:0;wood(220+sh,505,240,82,'#5a3d22','#3a2812');
- x.fillStyle='#c9a35c';x.font='bold 15px Georgia';x.fillText(S.lock>=1?'🔓 drawer open':'🔒 symbol dial',340+sh,528);
- S.dial.forEach((d,i)=>{x.fillStyle='#241a12';rr(242+i*54+sh,538,46,40,8);x.fill();x.strokeStyle='#c9a35c';x.stroke();x.fillStyle='#ffe9bd';x.font='22px Georgia';x.fillText(SYM[d].split(' ')[0],265+i*54+sh,566);});
- // safe with keypad (lock 2)
- wood(700,470,190,140,'#3d4148','#23262c');x.strokeStyle='#9aa3ad';x.strokeRect(714,484,162,112);
- x.fillStyle='#cfe3ff';x.font='bold 16px monospace';x.fillText(S.lock>=2?'OPEN':(S.pad||'____'),795,512);
- for(let r=0;r<3;r++)for(let c=0;c<3;c++){x.fillStyle='#171a1f';rr(738+c*42,524+r*26,34,20,5);x.fill();x.fillStyle='#e8eef5';x.font='14px monospace';x.fillText(r*3+c+1,755+c*42,539+r*26);}
- label(S.lock>=2?'🔓 safe open':'🔒 keypad safe',795,632);
- // final door (lock 3)
- const dx=1120;shadow(dx+65,640,90);wood(dx,180,130,440,'#4a3018','#2c1c0e');
- if(S.door>0){x.fillStyle='#ffe9bd';x.fillRect(dx+8,190,S.door*110,420);}
- x.strokeStyle='#c9a35c';x.strokeRect(dx+14,200,102,180);x.strokeRect(dx+14,400,102,180);
- x.fillStyle='#c9a35c';x.beginPath();x.arc(dx+108,410,9,0,7);x.fill();
- x.font='30px Georgia';x.fillText(S.lock>=3?'🔓':'🔒',dx+65,170);
- label('final door',dx+65,648);
- // plant + ornaments
- x.fillStyle='#7a4a32';x.beginPath();x.moveTo(60,610);x.lineTo(130,610);x.lineTo(118,665);x.lineTo(72,665);x.closePath();x.fill();
- x.strokeStyle='#4c7a3a';x.lineWidth=4;for(let i=0;i<7;i++){x.beginPath();x.moveTo(95,610);x.quadraticCurveTo(60+i*12,540,45+i*17,505+((i*29)%40));x.stroke();}x.lineWidth=1;
- if(S.over){x.fillStyle='rgba(10,8,5,.72)';x.fillRect(0,0,1280,720);x.fillStyle='#ffe9bd';x.font='bold 54px Georgia';x.textAlign='center';
-  x.fillText(S.won?'🌅 You escaped!':'🔔 The last bell rang…',640,320);x.font='24px Georgia';
-  x.fillText(S.won?`Time left ${fmt(S.t)} · hints used ${S.hint}`:'The room keeps its hour. Try again.',640,368);
-  x.font='19px Georgia';x.fillText('Press Restart to play again',640,410);}
+ x.fillStyle='#171310';x.fillRect(0,0,1280,720);
+ layer(.35,t,()=>{drawShell(t);drawWindow(t);drawPaintings(t);});
+ layer(.65,t,()=>{drawClock(t);drawShelf(t);drawDoor(t);});
+ layer(1,t,()=>{drawDesk(t);drawSafe(t);drawForeground(t);});
+ // vignette (eye comfort)
+ const vg=x.createRadialGradient(640,360,330,640,360,820);
+ vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(6,4,2,.52)');
+ x.fillStyle=vg;x.fillRect(0,0,1280,720);
+ drawCloseup(t);
+ if(S.over){x.fillStyle='rgba(10,8,5,.66)';x.fillRect(0,0,1280,720);
+  if(S.won){const g=x.createRadialGradient(640,320,30,640,320,430);
+   g.addColorStop(0,'rgba(255,220,150,.4)');g.addColorStop(1,'rgba(255,220,150,0)');
+   x.fillStyle=g;x.fillRect(120,0,1040,720);}
+  x.fillStyle='#ffe9bd';x.font='bold 56px Georgia';x.textAlign='center';
+  x.fillText(S.won?'🌅 You escaped!':'🔔 The last bell rang…',640,322);
+  x.font='25px Georgia';
+  x.fillText(S.won?`Time left ${fmt(S.t)} · hints used ${S.hint}`:'The room keeps its hour. Try again.',640,372);
+  x.font='19px Georgia';x.fillText('Press Restart to play again',640,414);}
+ drawTooltip();
  requestAnimationFrame(draw);
 }
-function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
-setInterval(()=>{if(!S||S.over)return;S.t--;document.getElementById('timer').textContent='⏱ '+fmt(Math.max(0,S.t));
- if(S.t===120)say("Mara: 'Two minutes. The bells are warming up.'");if(S.t<=0){S.over=true;S.won=false;beep(196,.6,'sine',.12);}},1000);
+setInterval(()=>{if(!S||S.over)return;S.t--;
+ document.getElementById('timer').textContent='⏱ '+fmt(Math.max(0,S.t));
+ if(S.t===120)say("Mara: 'Two minutes. The bells are warming up.'");
+ if(S.t<=0){S.over=true;S.won=false;S.closeup=null;beep(196,.7,'sine',.12);
+  say('The last bell rang. The room keeps its hour.');}},1000);
 // ---------- interaction ----------
 const HOT=[
- {id:'window',x:70,y:70,w:210,h:300},{id:'paint',x:320,y:70,w:420,h:180},{id:'clock',x:740,y:90,w:180,h:300},
- {id:'shelf',x:950,y:90,w:150,h:330},{id:'ledger',x:290,y:420,w:210,h:60},
- {id:'dial0',x:242,y:538,w:46,h:40},{id:'dial1',x:296,y:538,w:46,h:40},{id:'dial2',x:350,y:538,w:46,h:40},{id:'dial3',x:404,y:538,w:46,h:40},
- {id:'drawer',x:220,y:505,w:240,h:30},{id:'safe',x:700,y:470,w:190,h:140},{id:'door',x:1120,y:180,w:130,h:440}];
+ {id:'dial0',x:322,y:588,w:50,h:46,name:'Symbol dial 1'},
+ {id:'dial1',x:380,y:588,w:50,h:46,name:'Symbol dial 2'},
+ {id:'dial2',x:438,y:588,w:50,h:46,name:'Symbol dial 3'},
+ {id:'dial3',x:496,y:588,w:50,h:46,name:'Symbol dial 4'},
+ {id:'drawer',x:300,y:556,w:252,h:32,name:'Drawer plate — try the dials'},
+ {id:'bell0',x:603,y:462,w:30,h:56,name:'Small bell'},
+ {id:'bell1',x:625,y:462,w:30,h:56,name:'Medium bell'},
+ {id:'bell2',x:647,y:462,w:30,h:56,name:'Large bell'},
+ {id:'ledger',x:196,y:462,w:246,h:52,name:'Ledger — examine'},
+ {id:'safe',x:728,y:474,w:242,h:198,name:'Keypad safe'},
+ {id:'window',x:169,y:92,w:212,h:322,name:'Window — examine'},
+ {id:'paint',x:384,y:108,w:376,h:160,name:'Paintings — examine'},
+ {id:'clock',x:793,y:72,w:142,h:452,name:'Grandfather clock'},
+ {id:'shelf',x:922,y:52,w:180,h:460,name:'Bookshelf — examine'},
+ {id:'door',x:1114,y:104,w:150,h:528,name:'Final door — examine'}];
+function hotAt(px,py){return HOT.find(h=>px>=h.x&&px<=h.x+h.w&&py>=h.y&&py<=h.y+h.h);}
+function drawTooltip(){if(!mouse.inside||S.closeup||S.over)return;
+ const h=hotAt(mouse.x,mouse.y);cv.style.cursor=h?'pointer':'default';if(!h)return;
+ x.font='15px Georgia';const w=x.measureText(h.name).width+22;
+ const tx=Math.min(Math.max(mouse.x+16,8),1280-w-8),ty=Math.max(mouse.y-38,8);
+ x.fillStyle='rgba(20,14,8,.86)';rr(tx,ty,w,27,8);x.fill();
+ x.strokeStyle='rgba(201,163,92,.6)';rr(tx+.5,ty+.5,w-1,26,8);x.stroke();
+ x.fillStyle='#ffe9bd';x.textAlign='left';x.fillText(h.name,tx+11,ty+18);}
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();
+ mouse.x=(e.clientX-r.left)*1280/r.width;mouse.y=(e.clientY-r.top)*720/r.height;mouse.inside=true;});
+cv.addEventListener('mouseleave',()=>mouse.inside=false);
+function flashBell(i,ms=520){S.bellFlash=i;S.bellUntil=Date.now()+ms;}
+function playChime(){S.seqAt=Date.now();
+ BELL_SEQ.forEach((bi,k)=>setTimeout(()=>{if(S.over)return;flashBell(bi,560);bellTone(bi);},k*680));
+ say("The clock chimes four notes through the bells on the desk. Watch — and listen. Then repeat them.");}
+function ringBell(i){flashBell(i);bellTone(i);
+ if(S.lock<2){say(['A bright little ting.','A warm middle note.','A deep, slow toll.'][i]+
+  " Mara: 'Pretty. The clock will ask for those later.'");return;}
+ if(S.bellDone){say('The bells rest now. The winding socket glows in the clock face.');return;}
+ if(i===BELL_SEQ[S.bell]){S.bell++;
+  if(S.bell>=BELL_SEQ.length){S.bellDone=true;beep(1047,.5,'triangle',.09);
+   say("The last note settles into the wood. Click — the winding socket opens in the clock face. Select the crank and wind the clock to midnight.");}
+  else say(`Note ${S.bell} of 4… keep going.`);}
+ else{S.bell=0;beep(196,.3,'sine',.07);
+  say("The chime breaks. Mara: 'No harm done. Click the clock to hear it again — pitch is size: higher note, smaller bell.'");}}
 cv.addEventListener('click',e=>{if(S.over)return;const r=cv.getBoundingClientRect();
  const px=(e.clientX-r.left)*1280/r.width,py=(e.clientY-r.top)*720/r.height;
- // keypad digits
- if(px>738&&px<864&&py>524&&py<602&&S.lock>=1&&S.lock<2){const c=Math.floor((px-738)/42),rw=Math.floor((py-524)/26);
-   if(c<3&&rw<3){S.pad=(S.pad+(rw*3+c+1)).slice(-4);beep(660,.07,'square',.04);say('Keypad: '+S.pad+'  (Enter key / click safe to try, ⌫ clears)');return;}}
- const h=HOT.find(h=>px>=h.x&&px<=h.x+h.w&&py>=h.y&&py<=h.y+h.h);if(!h)return;beep(440,.06,'triangle',.04);
+ if(S.closeup){S.closeup=null;beep(392,.07,'triangle',.04);return;}
+ // keypad digits (only once powered by the brass key)
+ if(px>=846&&px<933&&py>=558&&py<660&&S.keyIn&&S.lock<2){
+  const c=Math.floor((px-846)/29),rw=Math.floor((py-558)/34);
+  if(c<3&&rw<3){S.pad=(S.pad+(rw*3+c+1)).slice(-4);beep(660,.07,'square',.04);
+   say('Keypad: '+S.pad+'  — click the safe body to try it, ⌫ clears.');return;}}
+ const h=hotAt(px,py);if(!h)return;beep(440,.06,'triangle',.035);
  if(h.id.startsWith('dial')){if(S.lock>=1){say('The drawer is already open.');return;}
-   const i=+h.id.slice(4);S.dial[i]=(S.dial[i]+1)%6;say(`Dial ${i+1}: ${SYM[S.dial[i]]}. Click the drawer plate to try.`);return;}
+  const i=+h.id.slice(4);S.dial[i]=(S.dial[i]+1)%6;beep(520+S.dial[i]*60,.07,'triangle',.05);
+  say(`Dial ${i+1}: ${SYM[S.dial[i]]}. When the sentence reads true, click the drawer plate.`);return;}
+ if(h.id.startsWith('bell')){ringBell(+h.id.slice(4));return;}
  switch(h.id){
-  case 'window':say('Outside, the moon is rising over rooftops. Painted stars, real cold glass.');break;
-  case 'paint':S.seen.paint=1;say('Three paintings: ☾ “rises”, ◉ “watches”, ≈ “falls”. Their order feels like a sentence.');break;
-  case 'clock':S.seen.clock=1;
-   if(S.sel==='crank'&&S.lock>=2){S.lock=3;locks(3);S.door=1;S.over=true;S.won=true;beep(523,.4,'triangle',.1);setTimeout(()=>beep(784,.5,'triangle',.1),250);
-    say("You wind the clock to midnight. The last bell opens the door instead of closing it. Mara: 'You understood the hour.'");}
-   else say('The clock stopped at 9:41. Its pendulum still swings, waiting to be wound.');break;
-  case 'shelf':say('Books on horology, tides and locks. One spine is blank — a decoy, or a promise.');break;
-  case 'ledger':S.seen.ledger=1;say('Ledger: “last, what opens, never pictured.” Margin numbers: 9 · 41 · 7.');break;
-  case 'drawer':
-   if(S.lock>=1){say('Inside: a brass key and a note — “the safe remembers the stopped hour, then the margin.”');break;}
-   if(S.dial.every((d,i)=>d===SOL[i])){locks(1);addItem('key','🗝️ Brass key');beep(784,.3,'triangle',.1);
-    say('Click! Moon → Eye → Wave → Key. The drawer opens: a brass key, and a note about the safe.');}
-   else{S.shake=1;setTimeout(()=>S.shake=0,350);beep(160,.2,'square',.06);say('Thunk. The dials refuse. Partial answers are never revealed.');}break;
-  case 'safe':
-   if(S.lock<1){say('A keypad safe. No power light — something must open first.');break;}
-   if(S.lock>=2){say('Inside was a winding crank. The clock is waiting.');break;}
-   if(S.pad==='9417'){locks(2);addItem('crank','🌀 Winding crank');beep(784,.3,'triangle',.1);
-    say('9-4-1-7. The safe sighs open: a winding crank, heavy with purpose.');}
-   else{S.pad='';beep(180,.2,'square',.06);say('Buzz. Wrong code. The safe remembers the stopped hour, then the margin.');}break;
+  case 'window':S.seen.window=1;S.closeup='window';
+   say('Outside, the moon is rising over rooftops. First, what rises…');break;
+  case 'paint':S.seen.paint=1;S.closeup='paint';
+   say('Three paintings: “…rises”, “…watches”, “…falls”. A sentence missing its end.');break;
+  case 'ledger':S.seen.ledger=1;S.closeup='ledger';
+   say('Ledger: “last, what opens, never pictured.” Margin: 9 · 41 · 7.');break;
+  case 'shelf':S.closeup='shelf';
+   say('Books on horology, tides and locks. One spine is blank — a decoy, or a promise.');break;
   case 'door':
    if(S.sel==='key'&&S.lock<3)say("The brass key turns halfway, then stops. Mara: 'A key alone isn't the hour. Wind time itself.'");
-   else say('The final door has no keyhole — only a bell-shaped plate. It opens when the hour is understood.');break;
+   else{S.closeup='door';say('The final door has no keyhole — only a bell-shaped plate. It opens when the hour is understood.');}break;
+  case 'clock':S.seen.clock=1;
+   if(S.lock>=2&&S.bellDone&&S.sel==='crank'){
+    locks(3);S.door=1;S.over=true;S.won=true;
+    [523,659,784,1047].forEach((f,k)=>setTimeout(()=>beep(f,.55,'triangle',.1),k*190));
+    say("You wind the clock to midnight. The last bell opens the door instead of closing it. Mara: 'You understood the hour.'");}
+   else if(S.lock>=2&&S.bellDone)
+    say('The winding socket glows. Select the winding crank in your inventory, then click the clock.');
+   else if(S.lock>=2)playChime();
+   else say('The clock stopped at 9:41. Its pendulum still swings, and a square socket waits in the face.');break;
+  case 'drawer':
+   if(S.lock>=1){say('Inside was a brass key and a note: “the safe remembers the stopped hour, then the margin.”');break;}
+   if(S.dial.every((d,i)=>d===SOL[i])){locks(1);addItem('key','🗝️ Brass key');
+    [784,988].forEach((f,k)=>setTimeout(()=>beep(f,.3,'triangle',.1),k*140));
+    say('Click! Moon → Eye → Wave → Key. The drawer opens: a brass key, and a note — “the safe remembers the stopped hour, then the margin.” Select the key and use it on the safe.');}
+   else{S.shake=1;setTimeout(()=>S.shake=0,380);S.wrong++;beep(160,.2,'square',.06);
+    say(S.wrong<3?'Thunk. The dials refuse — a sentence read wrong. Partial answers are never revealed.':
+     "Thunk. Mara: 'Read the room in order: what rises, what watches, what falls… and last, what opens. The ledger names the last one.'");}break;
+  case 'safe':
+   if(S.lock<1){say('A heavy keypad safe, dark and silent. Something must open first — and something must power it.');break;}
+   if(S.lock>=2){say('Inside was the winding crank. The clock is waiting for its chime.');break;}
+   if(!S.keyIn){
+    if(S.sel==='key'){S.keyIn=true;S.sel=null;renderInv();beep(880,.18,'triangle',.09);
+     say('The brass key slides into the safe’s side slot. A green light wakes — the keypad is powered. Now: the stopped hour, then the margin.');}
+    else say('The keypad is dark. There is a key slot in the safe’s face — select the brass key and use it here.');break;}
+   if(S.pad==='9417'){locks(2);addItem('crank','🌀 Winding crank');
+    [784,988,1175].forEach((f,k)=>setTimeout(()=>beep(f,.32,'triangle',.1),k*150));
+    say('9-4-1-7. The safe sighs open: a winding crank, heavy with purpose. Mara: “Now ask the clock for its chime — click it, then repeat the bells.”');}
+   else{S.pad='';beep(180,.22,'square',.06);
+    say('Buzz. Wrong code. The safe remembers the stopped hour (9:41), then the margin (7).');}break;
  }});
-document.addEventListener('keydown',e=>{if(e.key==='Backspace')S.pad=S.pad.slice(0,-1);
- if(e.key>='1'&&e.key<='9'&&S.lock>=1&&S.lock<2)S.pad=(S.pad+e.key).slice(-4);});
-const HINTS=["Look at what the room shows you second: paintings, then the ledger.",
- "The dial wants a sentence: what rises, what watches, what falls, and last what opens.",
- "Moon → Eye → Wave → Key. Then the safe: stopped hour 9:41, then margin 7.",
- "Safe code 9417. Take the crank, select it, and click the clock."];
-document.getElementById('hintBtn').onclick=()=>{say('💡 '+HINTS[Math.min(S.hint,HINTS.length-1)]);S.hint++;beep(990,.1,'triangle',.05);};
-document.getElementById('soundBtn').onclick=e=>{S.sound=!S.sound;e.target.textContent=S.sound?'🔊 Sound':'🔇 Muted';};
-document.getElementById('resetBtn').onclick=()=>{reset();locks(0);renderInv();};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&S.closeup){S.closeup=null;return;}
+ if(e.key==='Backspace')S.pad=S.pad.slice(0,-1);
+ if(e.key>='1'&&e.key<='9'&&S.keyIn&&S.lock>=1&&S.lock<2)S.pad=(S.pad+e.key).slice(-4);});
+// context-gated hint ladder: two tiers per lock, never spoils the next lock
+const HINTS=[
+ "Three places in the room each hold part of the dial's sentence, and none of them is the dial itself.",
+ "Read the window, paintings, and ledger in that order, then set the dial to Moon, Eye, Wave, Key and click the drawer plate.",
+ "Try the brass key on the safe before guessing numbers, then look for a time and one stray digit.",
+ "Use the brass key to power the keypad, then enter the clock's 9:41 followed by the ledger margin's 7: 9417, and click the safe.",
+ "Click the clock to hear its chime, and treat pitch as size — the higher the note, the smaller the bell.",
+ "Repeat the chime on the desk bells: medium, small, large, medium.",
+ "What you earned belongs in the clock, not the door — look for the socket waiting for a handle.",
+ "Select the winding crank, then click the clock to wind it to midnight."];
+document.getElementById('hintBtn').onclick=()=>{
+ const base=S.lock>=3?6:(S.lock*2+(S.lock===2&&S.bellDone?2:0));
+ const tier=S.hintTier[base]||0;S.hintTier[base]=tier+1;
+ const idx=Math.min(base+Math.min(tier,1),HINTS.length-1);
+ say('💡 '+HINTS[idx]);S.hint++;beep(990,.1,'triangle',.05);};
+document.getElementById('soundBtn').onclick=e=>{S.sound=!S.sound;
+ e.target.textContent=S.sound?'🔊 Sound':'🔇 Muted';};
+document.getElementById('resetBtn').onclick=()=>{reset();locks(0);renderInv();
+ document.getElementById('timer').textContent='⏱ 10:00';};
 // screenshot poses for QA / judge screenshots
 const q=new URLSearchParams(location.search);
 reset();locks(0);renderInv();draw();
-if(q.get('shot')==='2'){S.dial=[...SOL];locks(1);addItem('key','🗝️ Brass key');S.pad='941';say('Moon → Eye → Wave → Key. Drawer open. Safe keypad: 941…');}
-if(q.get('shot')==='3'){locks(2);addItem('key','🗝️ Brass key');addItem('crank','🌀 Winding crank');S.sel='crank';renderInv();say('Crank selected. Wind the stopped clock to midnight.');}
-if(q.get('shot')==='4'){locks(3);S.door=1;S.over=true;S.won=true;S.t=412;}
-window.__escape={get state(){return S;}};
+if(q.get('shot')==='2'){S.dial=[...SOL];locks(1);addItem('key','🗝️ Brass key');S.sel='key';renderInv();
+ say('Moon → Eye → Wave → Key. Drawer open. Brass key selected — use it on the safe.');}
+if(q.get('shot')==='3'){S.dial=[...SOL];locks(2);S.keyIn=true;S.bellDone=true;
+ addItem('key','🗝️ Brass key');addItem('crank','🌀 Winding crank');S.sel='crank';renderInv();
+ say('Chime repeated. The winding socket glows — crank selected. Wind the clock to midnight.');}
+if(q.get('shot')==='4'){S.dial=[...SOL];locks(3);S.keyIn=true;S.bellDone=true;S.door=1;S.over=true;S.won=true;S.t=412;}
+if(q.get('shot')==='5'){S.closeup='ledger';say('Ledger: “last, what opens, never pictured.” Margin: 9 · 41 · 7.');}
+window.__escape={get state(){return S;},hot:HOT};

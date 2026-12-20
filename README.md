@@ -1,3 +1,27 @@
 # The Clockmaker's Last Hour — Escape Room
 [![make.fun](https://make.fun/badge.svg)](https://make.fun) [![make.fun](https://make.fun/badge.svg)](https://make.fun) [![make.fun](https://make.fun/badge.svg)](https://make.fun)
-One room, three chained locks: symbol dial, keypad safe, winding the stopped clock. Inventory, hints, timer, NPC subtitles, WebAudio SFX. Offline static game. Built to gun-game-builder standards. Not submitted — awaiting Gun decision.
+
+One room, three chained locks, ten minutes. A 2.5D perspective room leaning
+toward 3D: parallax depth layers with gentle camera sway, volumetric
+furniture with grounded shadows, wood/stone/steel/glass materials, examine
+closeups, hover tooltips, candle flicker, dust motes, a sleeping cat, and
+WebAudio bells/SFX. Offline static game, no assets.
+
+## Puzzles (layered, fair, no guessing)
+1. **Observation** — a four-symbol dial whose sentence is scattered across
+   the window, three paintings, and the ledger.
+2. **Logic + item use** — the brass key must power the safe's keypad before
+   the code (stopped hour + ledger margin) can be entered.
+3. **Memory** — the clock chimes a four-note bell sequence; repeat it on the
+   desk bells (pitch = size), then wind the clock to midnight.
+
+Context-gated tiered hints (gentle nudge first, explicit second, never
+spoiling the next lock), inventory, timer, NPC subtitles from Mara,
+win/lose endings, restart, mute.
+
+## Controls
+Click objects to examine them (closeup), click dials/bells/keypad to use
+them, select an inventory item then click where to use it. Keyboard digits
+work on the powered keypad; Esc steps back from a closeup.
+
+Built to gun-game-builder standards. **Not submitted — awaiting Gun review.**
