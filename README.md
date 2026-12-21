@@ -42,9 +42,13 @@ status/keypad, closeups, ending, toast and tooltip). Room composition was
 rebalanced: the final door no longer clips at the canvas edge, bells are
 larger and easier to tap, desk clutter no longer covers the ledger, parallax
 seams were softened, and the cat/globe/hourglass read more clearly. The
-sound toggle's `aria-pressed` state was corrected. Playtested headless:
-full solve, wrong dial/code/bells, ledger closeup, journal, hint, sound and
-voice toggles, desktop, 412px and 360px mobile layouts — 20/20 pass,
+sound toggle's `aria-pressed` state was corrected. Mobile/coarse-pointer
+screens gain large DOM touch controls for dials, bells and keypad. Keyboard
+safe activation, partial-code safe clicks, overlapping chime playback, bell
+sequence reset, hint counting and win-pose HUD consistency were fixed.
+Playtested headless: full solve, wrong dial/code/bells, ledger closeup,
+journal, hint, sound and voice toggles, touch controls, desktop, 412px and
+360px mobile layouts — 23/23 pass,
 0 page errors.
 
 ## Controls

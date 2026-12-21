@@ -849,18 +849,18 @@ const HOT=[
  {id:'dial2',x:438,y:588,w:50,h:46,name:'Symbol dial 3'},
  {id:'dial3',x:496,y:588,w:50,h:46,name:'Symbol dial 4'},
  {id:'drawer',x:300,y:556,w:252,h:32,name:'Drawer plate — try the dials'},
- {id:'bell0',x:596,y:452,w:32,h:66,name:'Small bell'},
- {id:'bell1',x:624,y:452,w:32,h:66,name:'Medium bell'},
- {id:'bell2',x:652,y:452,w:34,h:66,name:'Large bell'},
+ {id:'bell0',x:598,y:452,w:28,h:66,name:'Small bell'},
+ {id:'bell1',x:626,y:452,w:28,h:66,name:'Medium bell'},
+ {id:'bell2',x:654,y:452,w:30,h:66,name:'Large bell'},
  {id:'ledger',x:196,y:462,w:246,h:52,name:'Ledger — examine'},
  {id:'safe',x:728,y:474,w:242,h:198,name:'Keypad safe'},
  {id:'window',x:169,y:92,w:212,h:322,name:'Window — examine'},
  {id:'paint',x:384,y:108,w:376,h:160,name:'Paintings — examine'},
- {id:'clock',x:793,y:72,w:142,h:452,name:'Grandfather clock'},
+ {id:'clock',x:793,y:72,w:129,h:402,name:'Grandfather clock'},
  {id:'shelf',x:922,y:52,w:176,h:460,name:'Bookshelf — examine'},
  {id:'plant',x:8,y:452,w:168,h:238,name:'Plant — examine'},
- {id:'cat',x:966,y:626,w:176,h:84,name:'Cat — examine'},
- {id:'door',x:1098,y:104,w:154,h:528,name:'Final door — examine'}];
+ {id:'cat',x:970,y:626,w:144,h:84,name:'Cat — examine'},
+ {id:'door',x:1114,y:104,w:138,h:528,name:'Final door — examine'}];
 function hotAt(px,py){const exact=HOT.find(h=>px>=h.x&&px<=h.x+h.w&&py>=h.y&&py<=h.y+h.h);
  if(exact)return exact;let best=null,bd=18; // generous touch target
  HOT.forEach(h=>{const dx=Math.max(h.x-px,0,px-(h.x+h.w)),dy=Math.max(h.y-py,0,py-(h.y+h.h));
@@ -884,13 +884,13 @@ cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();
  mouse.x=(e.clientX-r.left)*1280/r.width;mouse.y=(e.clientY-r.top)*720/r.height;mouse.inside=true;});
 cv.addEventListener('mouseleave',()=>mouse.inside=false);
 function flashBell(i,ms=520){S.bellFlash=i;S.bellUntil=Date.now()+ms;}
-function playChime(){S.seqAt=Date.now();const gen=S;
+function playChime(){if(Date.now()<S.seqAt+2750)return;S.seqAt=Date.now();const gen=S;
  const names=['small','medium','large'];
  say("The clock chimes four notes through the bells on the desk. Watch — and listen.");
  BELL_SEQ.forEach((bi,k)=>setTimeout(()=>{if(S!==gen||S.over)return;flashBell(bi,560);bellTone(bi);
   say('♪ '+BELL_SEQ.slice(0,k+1).map(b=>names[b]).join(' – ')+' …');},k*680));
  setTimeout(()=>{if(S===gen&&!S.over)say('Now repeat the chime on the desk bells. Click the clock to hear it again.');},BELL_SEQ.length*680+350);}
-function ringBell(i){flashBell(i);bellTone(i);
+function ringBell(i){if(S.lock>=2&&!S.bellDone&&Date.now()<S.seqAt+2750){say('Listen to the whole chime first…');return;}flashBell(i);bellTone(i);
  if(S.lock<2){say(['A bright little ting.','A warm middle note.','A deep, slow toll.'][i]+
   " Mara: 'Pretty. The clock will ask for those later.'");return;}
  if(S.bellDone){say('The bells rest now. The winding socket glows in the clock face.');return;}
@@ -898,32 +898,55 @@ function ringBell(i){flashBell(i);bellTone(i);
   if(S.bell>=BELL_SEQ.length){S.bellDone=true;beep(1047,.5,'triangle',.09);
    say("The last note settles into the wood. Click — the winding socket opens in the clock face. Select the crank and wind the clock to midnight.");}
   else say(`Note ${S.bell} of 4… keep going.`);}
- else{S.bell=0;beep(196,.3,'sine',.07);
+ else{S.bell=(i===BELL_SEQ[0]?1:0);beep(196,.3,'sine',.07);
   say("The chime breaks. Mara: 'No harm done. Click the clock to hear it again — pitch is size: higher note, smaller bell.'");}}
 function trySafe(){if(S.pad==='9417'){locks(2);addItem('crank','🌀 Winding crank');
   [784,988,1175].forEach((f,k)=>setTimeout(()=>beep(f,.32,'triangle',.1),k*150));
   say('9-4-1-7. The safe sighs open: a winding crank, heavy with purpose. Mara: “Now ask the clock for its chime — click it, then repeat the bells.”',true);}
  else{S.pad='';beep(180,.22,'square',.06);
   say('Buzz. Wrong code. The safe remembers the stopped hour (9:41), then the margin (7).');}}
+
+function pressDial(i){if(S.over)return;if(S.lock>=1){say('The drawer is already open.');return;}
+ S.dial[i]=(S.dial[i]+1)%6;S.dialSpin[i]=Date.now();beep(520+S.dial[i]*60,.07,'triangle',.05);
+ say(`Dial ${i+1}: ${SYM[S.dial[i]]}. When the sentence reads true, click the drawer plate.`);}
+function tryDrawer(){if(S.over)return;
+ if(S.lock>=1){say('Inside was a brass key and a note: “the safe remembers the stopped hour, then the margin.”');return;}
+ if(S.dial.every((d,i)=>d===SOL[i])){locks(1);addItem('key','🗝️ Brass key');S.sel='key';renderInv();
+  [784,988].forEach((f,k)=>setTimeout(()=>beep(f,.3,'triangle',.1),k*140));
+  say('Click! Moon → Eye → Wave → Key. The drawer opens: a brass key, and a note — “the safe remembers the stopped hour, then the margin.” The key is selected — click the safe to use it.');}
+ else{const gen=S;S.shake=1;setTimeout(()=>{if(S===gen)S.shake=0;},380);S.wrong++;beep(160,.2,'square',.06);
+  say(S.wrong<3?'Thunk. The dials refuse — a sentence read wrong. Partial answers are never revealed.':
+   "Thunk. Mara: 'Read the room in order: what rises, what watches, what falls… and last, what opens. The ledger names the last one.'");}}
+function pressKey(lab){if(S.over)return;
+ if(!S.keyIn||S.lock>=2){say(S.lock>=2?'The safe is already open.':'The keypad is dark. Power it with the brass key first.');return;}
+ beep(660,.07,'square',.04);
+ if(lab==='⌫')S.pad=S.pad.slice(0,-1);
+ else if(lab==='✓'){trySafe();return;}
+ else S.pad=(S.pad+lab).slice(-4);
+ say('Keypad: '+(S.pad||'____')+'  — ✓ tries it, ⌫ clears.');}
+function useSafe(){if(S.over)return;
+ if(S.lock<1){say('A heavy keypad safe, dark and silent. Something must open first — and something must power it.');return;}
+ if(S.lock>=2){say('Inside was the winding crank. The clock is waiting for its chime.');return;}
+ if(!S.keyIn){
+  if(S.sel==='key'){S.keyIn=true;S.sel=null;renderInv();beep(880,.18,'triangle',.09);
+   say('The brass key slides into the safe’s side slot. A green light wakes — the keypad is powered. Now: the stopped hour, then the margin.');}
+  else say('The keypad is dark. There is a key slot in the safe’s face — select the brass key and use it here.');
+  return;}
+ if(S.pad.length===4)trySafe();
+ else say('Keypad: '+(S.pad||'____')+' — enter four digits, then press ✓.');}
 cv.addEventListener('click',e=>{if(S.over)return;const r=cv.getBoundingClientRect();
  const px=(e.clientX-r.left)*1280/r.width,py=(e.clientY-r.top)*720/r.height;
  if(S.closeup){S.closeup=null;beep(392,.07,'triangle',.04);return;}
  // keypad digits (only once powered by the brass key)
  if(px>=846&&px<933&&py>=552&&py<668&&S.keyIn&&S.lock<2){
   const c=Math.floor((px-846)/29),rw=Math.floor((py-552)/29);
-  if(c<3&&rw<4){const lab=rw<3?String(rw*3+c+1):['⌫','0','✓'][c];beep(660,.07,'square',.04);
-   if(lab==='⌫')S.pad=S.pad.slice(0,-1);
-   else if(lab==='✓'){trySafe();return;}
-   else S.pad=(S.pad+lab).slice(-4);
-   say('Keypad: '+(S.pad||'____')+'  — ✓ tries it, ⌫ clears.');return;}}
+  if(c<3&&rw<4){pressKey(rw<3?String(rw*3+c+1):['⌫','0','✓'][c]);return;}}
  let h=hotAt(px,py);
  if(px>=588&&px<=692&&py>=448&&py<=524){const centers=[612,640,668];
   let bi=0;centers.forEach((c,i)=>{if(Math.abs(px-c)<Math.abs(px-centers[bi]))bi=i;});
   h=HOT.find(z=>z.id==='bell'+bi);}
  if(!h)return;beep(440,.06,'triangle',.035);
- if(h.id.startsWith('dial')){if(S.lock>=1){say('The drawer is already open.');return;}
-  const i=+h.id.slice(4);S.dial[i]=(S.dial[i]+1)%6;S.dialSpin[i]=Date.now();beep(520+S.dial[i]*60,.07,'triangle',.05);
-  say(`Dial ${i+1}: ${SYM[S.dial[i]]}. When the sentence reads true, click the drawer plate.`);return;}
+ if(h.id.startsWith('dial')){pressDial(+h.id.slice(4));return;}
  if(h.id.startsWith('bell')){ringBell(+h.id.slice(4));return;}
  switch(h.id){
   case 'window':S.seen.window=1;S.closeup='window';S.closeupAt=Date.now();note('moon','Moon rises first');
@@ -958,35 +981,22 @@ cv.addEventListener('click',e=>{if(S.over)return;const r=cv.getBoundingClientRec
     say('The winding socket glows. Select the winding crank in your inventory, then click the clock.');
    else if(S.lock>=2){if(S.sel==='crank')say('Not yet — the bells must be rung in order first. Listen:');playChime();}
    else say('The clock stopped at 9:41. Its pendulum still swings, and a square socket waits in the face.');break;
-  case 'drawer':
-   if(S.lock>=1){say('Inside was a brass key and a note: “the safe remembers the stopped hour, then the margin.”');break;}
-   if(S.dial.every((d,i)=>d===SOL[i])){locks(1);addItem('key','🗝️ Brass key');S.sel='key';renderInv();
-    [784,988].forEach((f,k)=>setTimeout(()=>beep(f,.3,'triangle',.1),k*140));
-    say('Click! Moon → Eye → Wave → Key. The drawer opens: a brass key, and a note — “the safe remembers the stopped hour, then the margin.” The key is selected — click the safe to use it.');}
-   else{S.shake=1;setTimeout(()=>S.shake=0,380);S.wrong++;beep(160,.2,'square',.06);
-    say(S.wrong<3?'Thunk. The dials refuse — a sentence read wrong. Partial answers are never revealed.':
-     "Thunk. Mara: 'Read the room in order: what rises, what watches, what falls… and last, what opens. The ledger names the last one.'");}break;
-  case 'safe':
-   if(S.lock<1){say('A heavy keypad safe, dark and silent. Something must open first — and something must power it.');break;}
-   if(S.lock>=2){say('Inside was the winding crank. The clock is waiting for its chime.');break;}
-   if(!S.keyIn){
-    if(S.sel==='key'){S.keyIn=true;S.sel=null;renderInv();beep(880,.18,'triangle',.09);
-     say('The brass key slides into the safe’s side slot. A green light wakes — the keypad is powered. Now: the stopped hour, then the margin.');}
-    else say('The keypad is dark. There is a key slot in the safe’s face — select the brass key and use it here.');break;}
-   trySafe();break;
+  case 'drawer':tryDrawer();break;
+  case 'safe':useSafe();break;
  }});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&S.closeup){S.closeup=null;return;}
- if((e.key==='['||e.key===']'||e.key==='ArrowLeft'||e.key==='ArrowRight')&&!S.over){
+ if((e.key==='['||e.key===']'||e.key==='ArrowLeft'||e.key==='ArrowRight')&&!S.over&&(document.activeElement===cv||document.activeElement===document.body)){
   const dir=(e.key===']'||e.key==='ArrowRight')?1:-1;
   kbFocus=(kbFocus+dir+HOT.length)%HOT.length;const h=HOT[kbFocus];
   mouse.x=h.x+h.w/2;mouse.y=h.y+h.h/2;mouse.inside=true;say('Focused: '+h.name+'. Press Enter to use it.');return;}
  if(e.key==='Enter'&&kbFocus>=0&&document.activeElement===cv&&!S.over){
   const h=HOT[kbFocus],r=cv.getBoundingClientRect();
+  const pt=h.id==='safe'?[790,584]:h.id.startsWith('bell')?[[612,490],[640,490],[668,490]][+h.id.slice(4)]:[h.x+h.w/2,h.y+h.h/2];
   cv.dispatchEvent(new MouseEvent('click',{bubbles:true,
-   clientX:r.left+(h.x+h.w/2)*r.width/1280,clientY:r.top+(h.y+h.h/2)*r.height/720}));return;}
- if(e.key==='Backspace')S.pad=S.pad.slice(0,-1);
- if(e.key>='1'&&e.key<='9'&&S.keyIn&&S.lock>=1&&S.lock<2)S.pad=(S.pad+e.key).slice(-4);});
+   clientX:r.left+pt[0]*r.width/1280,clientY:r.top+pt[1]*r.height/720}));return;}
+ if(e.key==='Backspace'&&S.keyIn&&S.lock<2){pressKey('⌫');return;}
+ if(e.key>='0'&&e.key<='9'&&S.keyIn&&S.lock>=1&&S.lock<2)pressKey(e.key);});
 // context-gated hint ladder: two tiers per lock, never spoils the next lock
 const HINTS=[
  "Three places in the room each hold part of the dial's sentence, and none of them is the dial itself.",
@@ -1001,8 +1011,8 @@ document.getElementById('hintBtn').onclick=()=>{if(S.over)return;
  const base=S.lock>=3?6:(S.lock*2+(S.lock===2&&S.bellDone?2:0));
  const tier=S.hintTier[base]||0;S.hintTier[base]=tier+1;
  const idx=Math.min(base+Math.min(tier,1),HINTS.length-1);
- say('💡 '+HINTS[idx]);S.hint++;beep(990,.1,'triangle',.05);};
-document.getElementById('soundBtn').onclick=e=>{S.sound=!S.sound;
+ say('💡 '+HINTS[idx]);if(tier<2)S.hint++;beep(990,.1,'triangle',.05);};
+document.getElementById('soundBtn').onclick=e=>{S.sound=!S.sound;if(!S.sound&&window.speechSynthesis)speechSynthesis.cancel();
  e.target.textContent=S.sound?'🔊 Sound':'🔇 Muted';e.target.setAttribute('aria-pressed',String(S.sound));};
 const voiceBtn=document.getElementById('voiceBtn');
 function syncVoice(){if(voiceBtn){voiceBtn.textContent=S.voice?'🗣️ Mara voice':'🔇 Mara voice';
@@ -1016,6 +1026,14 @@ if(journalBtn)journalBtn.onclick=()=>{say(S.journal.length?
  '📓 Journal is empty. Examine the window, paintings and ledger to record clues.');};
 document.getElementById('resetBtn').onclick=()=>{reset();locks(0);renderInv();
  document.getElementById('timer').textContent='⏱ 10:00';};
+
+const touch=document.getElementById('touch');
+if(touch)touch.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.dial!==undefined)pressDial(+b.dataset.dial);
+ else if(b.dataset.bell!==undefined)ringBell(+b.dataset.bell);
+ else if(b.dataset.key!==undefined)pressKey(b.dataset.key);
+ else if(b.dataset.action==='drawer')tryDrawer();
+ else if(b.dataset.action==='safe')useSafe();});
 // screenshot poses for QA / judge screenshots
 const q=new URLSearchParams(location.search);
 reset();locks(0);renderInv();syncVoice();draw();
@@ -1024,7 +1042,10 @@ if(q.get('shot')==='2'){S.dial=[...SOL];locks(1);addItem('key','🗝️ Brass ke
 if(q.get('shot')==='3'){S.dial=[...SOL];locks(2);S.keyIn=true;S.bellDone=true;
  addItem('key','🗝️ Brass key');addItem('crank','🌀 Winding crank');S.sel='crank';renderInv();
  say('Chime repeated. The winding socket glows — crank selected. Wind the clock to midnight.');}
-if(q.get('shot')==='4'){S.dial=[...SOL];locks(3);S.keyIn=true;S.bellDone=true;S.door=1;S.doorTarget=1;S.over=true;S.won=true;S.t=412;}
+if(q.get('shot')==='4'){S.dial=[...SOL];locks(3);S.keyIn=true;S.bellDone=true;S.door=1;S.doorTarget=1;S.over=true;S.won=true;S.t=412;
+ addItem('key','🗝️ Brass key');addItem('crank','🌀 Winding crank');S.sel='crank';renderInv();
+ document.getElementById('timer').textContent='⏱ '+fmt(S.t);
+ say("You wind the clock to midnight. The last bell opens the door instead of closing it. Mara: 'You understood the hour.'");}
 if(q.get('shot')==='5'){S.closeup='ledger';S.closeupAt=Date.now();note('ledger','last = what opens; margin 9·41·7');say('Ledger: “last, what opens, never pictured.” Margin: 9 · 41 · 7.');}
 if(q.get('shot')==='6'){S.keyIn=true;S.closeup='safe';S.closeupAt=Date.now()-400;say('Keypad powered. ✓ tries the code.');}
 if(q.get('shot')==='7'){S.catAwakeUntil=Date.now()+99999;S.closeup='cat';S.closeupAt=Date.now()-400;say('The cat guards a brass gear.');}

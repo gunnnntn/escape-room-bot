@@ -21,7 +21,7 @@ body{
   display:flex;flex-direction:column;align-items:center;
   padding:14px clamp(10px,2vw,24px) 20px;
 }
-header,#wrap,#inv,#msg,#rotate{width:min(1280px,100%)}
+header,#wrap,#inv,#msg,#rotate,#touch{width:min(1280px,100%)}
 header{
   display:grid;grid-template-columns:minmax(300px,1fr) auto;gap:14px 22px;align-items:center;
   padding:2px 2px 13px;
@@ -65,6 +65,13 @@ canvas{
   box-shadow:var(--shadow),0 0 0 1px rgba(201,163,92,.42),inset 0 0 0 1px rgba(255,255,255,.04);
   touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;background:#171310;
 }
+#touch{display:none;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:14px;
+  background:linear-gradient(180deg,var(--panel),var(--panel-2))}
+#touch h2{margin:0 0 8px;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.touch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.touch-grid .wide{grid-column:span 4}
+.touch-grid button{min-height:48px;padding:8px 5px;font-size:14px}
+@media(max-width:700px),(pointer:coarse) and (max-width:980px){#touch{display:block}}
 #inv{
   display:flex;align-items:center;gap:9px;flex-wrap:wrap;
   margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;
@@ -91,7 +98,7 @@ canvas{
 #msg .line{display:block}
 @media(min-width:981px) and (max-height:1000px){
   body{padding-top:10px;padding-bottom:14px}
-  header,#wrap,#inv,#msg,#rotate{width:min(1280px,100%,calc((100vh - 264px)*1.7778))}
+  header,#wrap,#inv,#msg,#rotate,#touch{width:min(1280px,100%,calc((100vh - 264px)*1.7778))}
   header{padding-bottom:10px}
   h1{font-size:25px}.sub{font-size:13.5px;max-width:460px}
   .status{padding-inline:10px;font-size:14.5px}#timer{min-width:86px}#locks{min-width:132px}
@@ -108,7 +115,7 @@ canvas{
   body{padding:10px 8px 16px}
   header{padding-bottom:10px}
   h1{font-size:22px}
-  .sub{font-size:13.5px}
+  .sub{display:none}
   #hud{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
   .status,button{width:100%;padding-inline:8px;font-size:14px}
   #timer,#locks{min-width:0}
@@ -120,9 +127,7 @@ canvas{
   #msg{font-size:15.5px;padding:12px 13px 13px 15px}
 }
 @media(max-width:390px){
-  #hud{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #locks{grid-column:auto}
-  .status,button{font-size:13.5px}
+  .status,button{font-size:13.5px;padding-inline:5px}
   .slot{flex-basis:124px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}button:hover{transform:none}}
@@ -132,7 +137,7 @@ canvas{
 <header>
   <div class="title-block">
     <h1>🕰️ The Clockmaker's Last Hour</h1>
-    <div class="sub">One room. Three locks. Escape before the last bell. Click objects to examine them.</div>
+    <div class="sub">One room. Three locks. Escape before the last bell. Tap or click objects to examine them.</div>
   </div>
   <div id="hud" aria-label="Game status and controls">
     <span class="status" id="timer" aria-label="Time remaining">⏱ 10:00</span>
@@ -149,6 +154,26 @@ canvas{
   <canvas id="c" width="1280" height="720" tabindex="0" role="img"
     aria-label="A clockmaker's room at night: window with rising moon, three paintings, grandfather clock stopped at 9:41, bookshelf, desk with symbol dial and bells, keypad safe, and a final door. Click objects to examine and solve three locks."></canvas>
 </main>
+<section id="touch" aria-label="Touch puzzle controls">
+  <h2>Touch controls</h2>
+  <div class="touch-grid">
+    <button type="button" data-dial="0">Dial 1</button>
+    <button type="button" data-dial="1">Dial 2</button>
+    <button type="button" data-dial="2">Dial 3</button>
+    <button type="button" data-dial="3">Dial 4</button>
+    <button type="button" class="wide" data-action="drawer">Try symbol dial</button>
+    <button type="button" data-bell="0">Small bell</button>
+    <button type="button" data-bell="1">Medium bell</button>
+    <button type="button" data-bell="2">Large bell</button>
+    <button type="button" data-action="safe">Use safe</button>
+    <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button>
+    <button type="button" data-key="3">3</button><button type="button" data-key="4">4</button>
+    <button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+    <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button>
+    <button type="button" data-key="9">9</button><button type="button" data-key="⌫">⌫</button>
+    <button type="button" data-key="0">0</button><button type="button" data-key="✓">✓ Try code</button>
+  </div>
+</section>
 <section id="inv" aria-label="Inventory"></section>
 <div id="msg" aria-live="polite"></div>
 <script src="src/main.js"></script>
