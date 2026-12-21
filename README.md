@@ -51,6 +51,22 @@ journal, hint, sound and voice toggles, touch controls, desktop, 412px and
 360px mobile layouts — 23/23 pass,
 0 page errors.
 
+## v4.2 geometry alignment audit
+Clock, desk and room geometry re-checked for crooked/misaligned elements and
+fixed: pendulum swing contained inside the glass (fixed rod length, clipped
+to the door, weights raised clear of the bob arc, centred pivot mount),
+finials seated on the arch, winding socket clear of the VI numeral, numerals
+on a middle baseline, plinth aligned with the case side. Desk: symbol-dial
+wheels re-centred on the panel (were 8px right), side drawers and dial panel
+share one top/bottom grid, legs visible and symmetric, ledger untilted on a
+stand ledge, candle/magnifier/spectacles/ruler/gears/coins resting on the
+desk surface, books edge-aligned, lamp stem vertical with a level shade,
+bells spaced without overlap with bottoms on one line and posts clear.
+Wall panels and wainscot centred on the back wall, door studs centred on the
+door, clock/desk closeups re-centred. Hotspots moved with the new geometry.
+Playtested headless full solve (dial -> key -> safe code -> chime bells ->
+wind clock): 6/6 pass.
+
 ## Controls
 Click objects to examine them (closeup), click dials/bells/keypad to use
 them, select an inventory item then click where to use it. Keyboard digits
