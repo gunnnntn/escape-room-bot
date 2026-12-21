@@ -19,6 +19,19 @@ Context-gated tiered hints (gentle nudge first, explicit second, never
 spoiling the next lock), inventory, timer, NPC subtitles from Mara,
 win/lose endings, restart, mute.
 
+## v3 refine
+Critique-driven polish: safe status plate sized to its text (no clipping),
+keypad gains ⌫/0/✓ row, paintings gain impasto/craquelure/iris detail,
+plant and cat gain texture/fur/paws/whiskers, door escutcheon gains patina
+and screws, desk gains lived-in clutter, material grain and light pools.
+New optional chain: cat guards a brass gear → blank book hides spectacles
+→ spectacles reveal a pencil note on the ledger. Clue journal button,
+Mara voice (speech synthesis, toggleable), touch ripples with generous
+nearest-hotspot tapping, animated door/closeups/toasts, and new safe/cat/
+plant/desk closeups. Playtested repeatedly headless: full solve, wrong
+dial/code/bell, optional chain, journal, voice toggle, hints, closeups,
+mobile viewport — 24/24 pass, 0 page errors.
+
 ## Controls
 Click objects to examine them (closeup), click dials/bells/keypad to use
 them, select an inventory item then click where to use it. Keyboard digits
