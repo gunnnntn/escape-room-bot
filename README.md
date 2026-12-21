@@ -32,6 +32,21 @@ plant/desk closeups. Playtested repeatedly headless: full solve, wrong
 dial/code/bell, optional chain, journal, voice toggle, hints, closeups,
 mobile viewport — 24/24 pass, 0 page errors.
 
+## v4 refine
+Typography and layout pass: clear title/HUD hierarchy, pill timer and lock
+status, consistent 44px buttons, panelled inventory and Mara dialogue with a
+separate speaker label, aligned spacing, and responsive desktop/mobile grids
+with no horizontal overflow or section overlap. Canvas text plates were
+re-centred and padded (paintings, symbol dial with symbol names, ledger, safe
+status/keypad, closeups, ending, toast and tooltip). Room composition was
+rebalanced: the final door no longer clips at the canvas edge, bells are
+larger and easier to tap, desk clutter no longer covers the ledger, parallax
+seams were softened, and the cat/globe/hourglass read more clearly. The
+sound toggle's `aria-pressed` state was corrected. Playtested headless:
+full solve, wrong dial/code/bells, ledger closeup, journal, hint, sound and
+voice toggles, desktop, 412px and 360px mobile layouts — 20/20 pass,
+0 page errors.
+
 ## Controls
 Click objects to examine them (closeup), click dials/bells/keypad to use
 them, select an inventory item then click where to use it. Keyboard digits
